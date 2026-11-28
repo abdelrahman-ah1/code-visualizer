@@ -291,3 +291,15 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 @media(prefers-reduced-motion:no-preference) { .ghost { animation:ghost-out 1.4s ease-out forwards; } }
 @media(prefers-reduced-motion:reduce) { .ghost { display:none; } }
 @keyframes ghost-out { 0% { opacity:.9; } 100% { opacity:0; } }
+.step-group { display:inline-flex; gap:6px; padding-left:8px; border-left:1px solid var(--line); }
+.header-buttons { display:flex; gap:8px; flex-wrap:wrap; }
+/* Visualization plan D4: simple view. Hides IDs, addresses and side notes; the data and the arrows stay. */
+main[data-detail=simple] .node-id,
+main[data-detail=simple] .breakpoint-note,
+main[data-detail=simple] .run-status small,
+main[data-detail=simple] #replay .panel h2 small,
+main[data-detail=simple] #replay .structures-head small,
+main[data-detail=simple] #replay > .hint,
+main[data-detail=simple] .replay-root ~ .hint,
+main[data-detail=simple] .structures > .hint,
+main[data-detail=simple] .frame-line { display:none; }

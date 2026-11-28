@@ -1,0 +1,30 @@
+import { test, expect } from '@playwright/test';
+// Visualization plan D1 (step over / back over / step out) and D4 (simple view).
+test.beforeEach(async ({ page }) => { await page.goto('/'); });
+const frames = (page: import('@playwright/test').Page) => page.locator('.frame-box');
+test('recursion: step over skips the whole call, step out returns to the caller', async ({ page }) => {
+  await page.getByLabel('Example trace').selectOption('03_recursion');
+  await page.getByLabel('Event timeline').fill('2');                     // module, line 6: answer = factorial(3)
+  await page.getByRole('button', { name: 'Step over' }).click();
+  await expect(frames(page)).toHaveCount(1);
+  await expect(page.getByTestId('var-0-answer').locator('.frame-val')).toHaveText('6');
+  await page.getByRole('button', { name: 'Back over' }).click();
+  await expect(page.locator('.code-line.active .line-number')).toHaveText('6');
+  await page.getByLabel('Event timeline').fill('8');                     // inside factorial(2)
+  await expect(frames(page)).toHaveCount(3);
+  await page.getByRole('button', { name: 'Step out' }).click();
+  await expect(frames(page)).toHaveCount(2);
+});
+test('simple view hides IDs and side notes, keeps the data, and is remembered', async ({ page }) => {
+  await page.getByLabel('Example trace').selectOption('12_linked_list_insert');
+  await page.getByRole('button', { name: 'Last', exact: true }).click();
+  await expect(page.locator('.node-id').first()).toBeVisible();
+  await page.getByTestId('toggle-simple').click();
+  await expect(page.locator('.node-id').first()).toBeHidden();
+  await expect(page.getByTestId('breakpoint-note')).toBeHidden();
+  await expect(page.locator('.node-main').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('toggle-simple')).toHaveText('Full detail');
+  await page.getByTestId('toggle-simple').click();
+  await expect(page.getByTestId('toggle-simple')).toHaveText('Simple view');
+});
