@@ -11,6 +11,7 @@ import { ValueView } from './ValueView';
 import { Watch } from './Watch';
 import { Diagnostics } from './Diagnostics';
 import { WhatChanged } from './WhatChanged';
+import { Predict } from './Predict';
 import { describeStep } from '../changes';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
 type TabId = 'heap' | 'stack' | 'watch' | 'findings';
@@ -45,6 +46,7 @@ export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddW
       <div className="col-left">
         {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
         {summary && <WhatChanged summary={summary}/>}
+        {event && <Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)}/>}
         <section className="panel output"><h2>Captured output <small>{atEnd ? 'final record, if available' : 'at this snapshot'}</small></h2>
         {(trace.stdout === undefined || trace.stderr === undefined) && <p className="warning">Final output is missing. At the end, the last checkpoint is shown and may lag.</p>}
         <div className="output-grid">{(['stdout', 'stderr'] as const).map((stream) => <div key={stream}><h3>{stream}</h3><pre data-testid={stream}>{outputAt(trace, p.index, stream) || '(empty)'}</pre></div>)}</div>
