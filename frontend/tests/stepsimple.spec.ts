@@ -28,3 +28,13 @@ test('simple view hides IDs and side notes, keeps the data, and is remembered', 
   await page.getByTestId('toggle-simple').click();
   await expect(page.getByTestId('toggle-simple')).toHaveText('Simple view');
 });
+test('simple view names objects by their variables in "What this step did"', async ({ page }) => {
+  await page.getByLabel('Example trace').selectOption('05_alias');
+  await page.getByLabel('Event timeline').fill('3');
+  await expect(page.getByTestId('what-changed')).toContainText('b now refers to list o1');
+  await page.getByTestId('toggle-simple').click();
+  await expect(page.getByTestId('what-changed')).toContainText('b now refers to the same list as a');
+  await expect(page.getByTestId('what-changed')).not.toContainText('o1');
+  await page.getByTestId('toggle-simple').click();
+  await expect(page.getByTestId('what-changed')).toContainText('b now refers to list o1');
+});

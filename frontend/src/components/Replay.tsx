@@ -16,8 +16,8 @@ import { describeStep } from '../changes';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
 type TabId = 'heap' | 'stack' | 'watch' | 'predict' | 'findings';
 const TABS: { id: TabId; label: string }[] = [{ id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' }, { id: 'findings', label: 'Findings' }];
-interface Props { trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[]; onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void }
-export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
+interface Props { simple?: boolean; trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[]; onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void }
+export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
   // Built once per trace; stops are recomputed only when the chosen lines change.
   const lineIndex = useMemo(() => buildLineIndex(trace.events), [trace]);
   const stops = useMemo(() => stopIndexes(lineIndex, breakpoints), [lineIndex, breakpoints]);
@@ -34,7 +34,7 @@ export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddW
   const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
   const nullWord = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None';
   const prevEvent = p.index > 0 ? trace.events[p.index - 1] : undefined;
-  const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines) : null), [prevEvent, event, nullWord, lines]);
+  const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines, simple) : null), [prevEvent, event, nullWord, lines, simple]);
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
   return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>{found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}<b>Recorded run: {trace.status}</b><span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}{found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span><small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
     <div className="sticky-bar">

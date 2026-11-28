@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parseTrace } from '../src/parseTrace';
-import { describeStep, show } from '../src/changes';
+import { describeStep, namesFor, show } from '../src/changes';
 import type { Trace } from '../src/types';
 
 const load = (name: string) => parseTrace(readFileSync(new URL(`../public/examples/${name}.trace.json`, import.meta.url), 'utf8'));
@@ -92,5 +92,46 @@ describe('describeStep: what the previous line did', () => {
     expect(show({ kind: 'scalar', type: 'int*', value: null }, 'null')).toBe('null');
     expect(show({ kind: 'scalar', type: 'bool', value: true })).toBe('True');
     expect(show({ kind: 'scalar', type: 'bool', value: true }, 'null')).toBe('true');
+  });
+});
+
+describe('simple view: objects named by their variables, not by IDs', () => {
+  const simple = (t: Trace, i: number, nullWord = 'None') => describeStep(t.events[i - 1], t.events[i], nullWord, t.source.split('\n'), true).changes.map((c) => c.text);
+  const all = (t: Trace, nullWord = 'None') => t.events.map((_, i) => (i ? simple(t, i, nullWord) : [])).flat();
+  const noIds = (texts: string[]) => texts.forEach((x) => expect(x, x).not.toMatch(/\bo\d+\b/));
+  it('aliasing reads as "the same list as a"', () => {
+    const t = load('05_alias');
+    expect(simple(t, 2)).toEqual(['a now refers to a new list', 'Created a list (a) with 1 item']);
+    expect(simple(t, 3)).toEqual(['b now refers to the same list as a']);
+    expect(simple(t, 4)).toEqual(['list a / b grew from 1 to 2 items (added 2)']);
+  });
+  it('linked list insert: fields and re-pointing use variable names and paths, never IDs', () => {
+    const t = load('12_linked_list_insert'), texts = all(t);
+    noIds(texts);
+    expect(texts).toContain('prev now refers to the same Node as head.next');
+    expect(texts).toContain('head.value: 1 → 10');
+    expect(texts).toContain('tail.next now points to head (was None)');
+    expect(texts.some((x) => x.startsWith('Called __init__(self=a new Node, value=4'))).toBe(true);
+  });
+  it('C++: a pointer set to null, and the node it leaves behind', () => {
+    const t = load('cpp_07_memory_leak'), texts = all(t, 'null');
+    noIds(texts);
+    expect(texts).toContain('n: a Node → null');
+    expect(texts).toContain('No longer reachable: the Node n referred to');
+  });
+  it('a field pointing at an unnamed object says "a T", not a circular path', () => {
+    const texts = all(load('cpp_04_binary_tree_insert'), 'null');
+    noIds(texts);
+    expect(texts).toContain('r.left now points to a T (was null)');
+  });
+  it('full detail is unchanged by the simple namer', () => {
+    expect(describeStep(load('05_alias').events[2], load('05_alias').events[3]).changes.map((c) => c.text)).toEqual(['b now refers to list o1']);
+  });
+  it('namesFor: current frame first, then one hop through a field or cell', () => {
+    const t = load('12_linked_list_insert'), last = t.events.at(-1)!;
+    const head = (last.frames[0].locals.head as { id: string }).id, second = (last.heap[head].fields!.next as { id: string }).id;
+    expect(namesFor(last, head)).toEqual(['head']);
+    expect(namesFor(last, second)).toContain('prev');
+    expect(namesFor(last, head, 'head')).toEqual(['tail.next']);
   });
 });
