@@ -30,7 +30,7 @@ describe('index markers (visualization plan C1)', () => {
     expect(indexMarks(ev({ i: { kind: 'scalar', type: 'bool', value: 1 } }), 'a[i]', arrays).get('o1')).toBeUndefined();
   });
   it('bubble sort recording: j follows the comparison, i (never an index) is not drawn', () => {
-    const t = parseTrace(readFileSync(new URL('./fixtures/bubble_sort.trace.json', import.meta.url), 'utf8'));
+    const t = parseTrace(readFileSync(new URL('./fixtures/bubble_sort.c1.json', import.meta.url), 'utf8'));
     const seen = new Set<string>();
     for (const e of t.events) {
       const ref = e.frames[0].locals.data;

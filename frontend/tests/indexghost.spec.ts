@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 // Visualization plan C1 (index markers) and C2 (an object that drops out fades where it was).
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
 test('bubble sort: the j marker sits under the cell being compared', async ({ page }) => {
-  await page.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('./fixtures/bubble_sort.trace.json', import.meta.url)));
+  await page.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('./fixtures/bubble_sort.c1.json', import.meta.url)));
   await page.getByLabel('Event timeline').fill('12');
   const mark = page.locator('[data-testid^="imark-"]');
   await expect(mark).toHaveCount(1);
