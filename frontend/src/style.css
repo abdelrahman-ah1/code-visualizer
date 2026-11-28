@@ -242,3 +242,88 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .ptr-strip { stroke-width:1; }
 .node-box.orphan { stroke:#e0a030; stroke-dasharray:5 3; }
 .edge-label { fill:var(--muted); font:10px 'SFMono-Regular',Consolas,monospace; paint-order:stroke; stroke:var(--panel,#10171c); stroke-width:3px; }
+/* Visualization plan B2: the line that just ran (faint) next to the line that runs next (bright). */
+.code-line.ran { background:color-mix(in srgb, var(--accent) 10%, var(--panel)); border-left:3px dashed color-mix(in srgb, var(--accent) 60%, transparent); }
+.code-line.ran .exec-arrow { opacity:.7; }
+.legend-ran { opacity:.75; }
+.legend-next { color:var(--accent); }
+/* Visualization plan B1: plain-words summary of the step. */
+.what-changed .wc-headline { margin:0 0 6px; font-weight:600; }
+.what-changed .wc-list { margin:0; padding-left:18px; font-size:13px; line-height:1.55; }
+.what-changed .wc-list li::marker { color:var(--accent); }
+.what-changed .wc-exception, .what-changed .wc-freed, .what-changed .wc-leak { color:var(--warn, #c77700); }
+.what-changed .wc-call, .what-changed .wc-return { font-weight:600; }
+/* Visualization plan A1-A3: stack frames inside the diagram, one row per variable, arrows into the objects. */
+.frame-rect { fill:var(--raised); stroke:var(--line); stroke-width:1.5; }
+.frame-box.current .frame-rect { stroke:var(--accent); stroke-width:2.5; }
+.frame-box.suspended { opacity:.72; }
+.frame-head { font:600 12px ui-monospace, monospace; fill:var(--ink); }
+.frame-line { font:10px ui-monospace, monospace; fill:var(--muted); }
+.frame-box.current .frame-line { fill:var(--accent); }
+.frame-empty { font:italic 11px system-ui, sans-serif; fill:var(--muted); }
+.frame-row-bg { fill:transparent; }
+.frame-row:hover .frame-row-bg { fill:color-mix(in srgb, var(--accent) 14%, transparent); }
+.frame-name { font:12px ui-monospace, monospace; fill:var(--ink); }
+.frame-val { font:12px ui-monospace, monospace; fill:var(--ink); }
+.frame-val.null { fill:var(--muted); }
+.frame-row.muted .frame-name, .frame-row.muted .frame-val { fill:var(--muted); font-style:italic; }
+.frame-row.return .frame-name { fill:var(--accent); font-weight:600; }
+.frame-dot { fill:var(--accent); }
+.var-arrow { fill:none; stroke:var(--accent); stroke-width:1.6; opacity:.85; }
+.var-arrow.quiet { stroke:var(--muted); opacity:.55; }
+.var-head { fill:var(--accent); }
+.var-head.quiet { fill:var(--muted); }
+.frame-row:hover .var-arrow { stroke-width:3; opacity:1; }
+@media(prefers-reduced-motion:no-preference) {
+  .frame-row.changed-row .frame-row-bg { animation:row-flash 1.1s ease-out; }
+  .var-arrow { animation:arrow-in .35s ease both; }
+}
+@keyframes row-flash { 0% { fill:color-mix(in srgb, var(--warn) 45%, transparent); } 100% { fill:transparent; } }
+/* Visualization plan C1: index variables under array cells. */
+.index-mark path { fill:var(--warn); }
+.index-mark text { font:600 11px ui-monospace, monospace; fill:var(--warn); }
+.index-mark .cell-box.past-end { fill:none; stroke:var(--warn); stroke-dasharray:4 3; opacity:.7; }
+.vnode .index-mark { transition:none; }
+/* Visualization plan C2: a box that dropped out of the step fades away where it was. */
+.ghost { pointer-events:none; }
+.ghost-box { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-dasharray:5 4; }
+.ghost-label { font:11px ui-monospace, monospace; fill:var(--muted); }
+@media(prefers-reduced-motion:no-preference) { .ghost { animation:ghost-out 1.4s ease-out forwards; } }
+@media(prefers-reduced-motion:reduce) { .ghost { display:none; } }
+@keyframes ghost-out { 0% { opacity:.9; } 100% { opacity:0; } }
+.step-group { display:inline-flex; gap:6px; padding-left:8px; border-left:1px solid var(--line); }
+.header-buttons { display:flex; gap:8px; flex-wrap:wrap; }
+/* Visualization plan D4: simple view. Hides IDs, addresses and side notes; the data and the arrows stay. */
+main[data-detail=simple] .node-id,
+main[data-detail=simple] .breakpoint-note,
+main[data-detail=simple] .run-status small,
+main[data-detail=simple] #replay .panel h2 small,
+main[data-detail=simple] #replay .structures-head small,
+main[data-detail=simple] #replay > .hint,
+main[data-detail=simple] .replay-root ~ .hint,
+main[data-detail=simple] .structures > .hint,
+main[data-detail=simple] .frame-line { display:none; }
+/* Visualization plan D2: calls, returns and exceptions marked under the timeline; click one to jump there. */
+.timeline { position:relative; }
+.timeline-marks { position:absolute; left:8px; right:8px; bottom:-6px; height:10px; pointer-events:none; }
+.timeline-marks .tl-mark { position:absolute; top:0; width:3px; height:10px; min-height:0; min-width:0; padding:0; margin:0; border:0; border-radius:2px; line-height:0; box-shadow:none; transform:translateX(-50%); cursor:pointer; pointer-events:auto; }
+.timeline-marks .tl-mark.call { background:var(--accent); }
+.timeline-marks .tl-mark.return { background:var(--muted); height:6px; top:4px; }
+.timeline-marks .tl-mark.exception { background:var(--warn); width:5px; }
+.tl-mark:hover, .tl-mark:focus-visible { outline:2px solid var(--ink); outline-offset:1px; }
+/* Visualization plan C3: a re-pointed arrow glides to its new target instead of jumping (browsers that animate SVG paths). */
+@media(prefers-reduced-motion:no-preference) { .arrow, .var-arrow { transition:d .35s ease; } }
+/* Visualization plan D3: prediction mode. */
+.predict h2 { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.predict-toggle { margin-left:auto; min-height:32px; padding:4px 10px; font-size:12px; }
+.predict-score { margin:0 0 4px; font-size:12px; color:var(--muted); }
+.predict-q { margin:0 0 8px; font-weight:600; }
+.predict-options { display:grid; gap:6px; }
+.predict-options button { text-align:left; min-height:36px; padding:6px 10px; font-family:ui-monospace, monospace; }
+.predict-options button.right { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 22%, var(--raised)); }
+.predict-options button.wrong { border-color:var(--warn); background:color-mix(in srgb, var(--warn) 18%, var(--raised)); }
+.predict-options button:disabled { opacity:1; cursor:default; }
+.predict-result { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:8px 0 0; }
+.predict-result.right { color:var(--accent); }
+.predict-result.wrong { color:var(--warn); }
+.predict-result button { min-height:32px; padding:4px 12px; }

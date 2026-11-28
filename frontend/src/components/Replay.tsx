@@ -10,11 +10,14 @@ import { sceneCache } from '../structures';
 import { ValueView } from './ValueView';
 import { Watch } from './Watch';
 import { Diagnostics } from './Diagnostics';
+import { WhatChanged } from './WhatChanged';
+import { Predict } from './Predict';
+import { describeStep } from '../changes';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
-type TabId = 'heap' | 'stack' | 'watch' | 'findings';
-const TABS: { id: TabId; label: string }[] = [{ id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'findings', label: 'Findings' }];
-interface Props { trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[]; onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void }
-export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
+type TabId = 'heap' | 'stack' | 'watch' | 'predict' | 'findings';
+const TABS: { id: TabId; label: string }[] = [{ id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' }, { id: 'findings', label: 'Findings' }];
+interface Props { simple?: boolean; trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[]; onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void }
+export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
   // Built once per trace; stops are recomputed only when the chosen lines change.
   const lineIndex = useMemo(() => buildLineIndex(trace.events), [trace]);
   const stops = useMemo(() => stopIndexes(lineIndex, breakpoints), [lineIndex, breakpoints]);
@@ -29,23 +32,27 @@ export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddW
   const found = (trace.diagnostics ?? []).filter((d) => d.severity === 'error').length;
   // Findings opens by itself when the recording has problems; otherwise Heap is open by default.
   const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
+  const nullWord = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None';
+  const prevEvent = p.index > 0 ? trace.events[p.index - 1] : undefined;
+  const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines, simple) : null), [prevEvent, event, nullWord, lines, simple]);
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
   return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>{found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}<b>Recorded run: {trace.status}</b><span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}{found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span><small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
     <div className="sticky-bar">
-      <Controls playback={p} count={trace.events.length} stops={stops}/>
+      <Controls playback={p} count={trace.events.length} stops={stops} events={trace.events}/>
       <p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}` : 'Click a line number in the source to set a breakpoint. Breakpoints stop at recorded steps, they do not re-run the program.'}</p>
       <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>{p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}{event.exception_type && <span className="warning">{event.exception_type}</span>}{event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}{event.truncated.length > 0 && <span className="warning">Snapshot omissions: {event.truncated.join(', ')}</span>}</> : <b>No snapshots captured. The run status and final output still apply.</b>}</div>
     </div>
     <div className="replay-grid">
       <div className="col-left">
-        {event && <Source lines={lines} line={event.line} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
+        {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
+        {summary && <WhatChanged summary={summary}/>}
         <section className="panel output"><h2>Captured output <small>{atEnd ? 'final record, if available' : 'at this snapshot'}</small></h2>
         {(trace.stdout === undefined || trace.stderr === undefined) && <p className="warning">Final output is missing. At the end, the last checkpoint is shown and may lag.</p>}
         <div className="output-grid">{(['stdout', 'stderr'] as const).map((stream) => <div key={stream}><h3>{stream}</h3><pre data-testid={stream}>{outputAt(trace, p.index, stream) || '(empty)'}</pre></div>)}</div>
         </section>
       </div>
       <div className={`col-right ${shown === 'closed' ? 'closed' : ''}`}>
-        {event && <Structures nullWord={/g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None'} scene={scenes.get(p.index)} event={event} prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
+        {event && <Structures nullWord={nullWord} source={trace.source} scene={scenes.get(p.index)} event={event} prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
         <section className="panel tabs-panel" aria-label="Details">
           <div className="tabs" role="tablist" aria-label="Details panels">
             {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id} aria-controls="tabpanel" className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => setTab(shown === t.id ? 'closed' : t.id)}>{t.label}{t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} errors`}>{found}</span>}</button>)}
@@ -54,6 +61,8 @@ export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddW
             {shown === 'heap' && event && <Heap event={event}/>}
             {shown === 'stack' && event && <CallStack event={event}/>}
             {shown === 'watch' && event && <Watch trace={trace} index={p.index} watches={watches} onAdd={onAddWatch} onRemove={onRemoveWatch} onSeek={p.seek}/>}
+            {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
+            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)}/></div>}
             {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics}/> : <p className="hint">No findings for this recording.</p>)}
           </div>}
         </section>
