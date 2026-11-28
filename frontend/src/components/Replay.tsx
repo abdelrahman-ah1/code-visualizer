@@ -14,8 +14,8 @@ import { WhatChanged } from './WhatChanged';
 import { Predict } from './Predict';
 import { describeStep } from '../changes';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
-type TabId = 'heap' | 'stack' | 'watch' | 'findings';
-const TABS: { id: TabId; label: string }[] = [{ id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'findings', label: 'Findings' }];
+type TabId = 'heap' | 'stack' | 'watch' | 'predict' | 'findings';
+const TABS: { id: TabId; label: string }[] = [{ id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' }, { id: 'findings', label: 'Findings' }];
 interface Props { trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[]; onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void }
 export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
   // Built once per trace; stops are recomputed only when the chosen lines change.
@@ -46,7 +46,6 @@ export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddW
       <div className="col-left">
         {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
         {summary && <WhatChanged summary={summary}/>}
-        {event && <Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)}/>}
         <section className="panel output"><h2>Captured output <small>{atEnd ? 'final record, if available' : 'at this snapshot'}</small></h2>
         {(trace.stdout === undefined || trace.stderr === undefined) && <p className="warning">Final output is missing. At the end, the last checkpoint is shown and may lag.</p>}
         <div className="output-grid">{(['stdout', 'stderr'] as const).map((stream) => <div key={stream}><h3>{stream}</h3><pre data-testid={stream}>{outputAt(trace, p.index, stream) || '(empty)'}</pre></div>)}</div>
@@ -62,6 +61,8 @@ export function Replay({ trace, breakpoints, onToggleBreakpoint, watches, onAddW
             {shown === 'heap' && event && <Heap event={event}/>}
             {shown === 'stack' && event && <CallStack event={event}/>}
             {shown === 'watch' && event && <Watch trace={trace} index={p.index} watches={watches} onAdd={onAddWatch} onRemove={onRemoveWatch} onSeek={p.seek}/>}
+            {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
+            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)}/></div>}
             {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics}/> : <p className="hint">No findings for this recording.</p>)}
           </div>}
         </section>

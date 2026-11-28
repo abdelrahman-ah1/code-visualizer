@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test';
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
 test('scalars: predicting x, a right answer and a wrong one, with a running score', async ({ page }) => {
   await page.getByLabel('Example trace').selectOption('01_scalars');
+  await page.getByRole('tab', { name: 'Predict' }).click();
   await expect(page.getByTestId('predict-question')).toHaveCount(0);           // off by default
   await page.getByTestId('predict-toggle').click();
   await page.getByLabel('Event timeline').fill('2');                         // x = 3 is about to run
