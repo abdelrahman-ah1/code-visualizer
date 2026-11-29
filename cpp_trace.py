@@ -125,26 +125,28 @@ VERSION_FILE_BYTES = 1024 * 1024
 
 
 def tool_version(cmd, env=None):
-    """First version number printed by `cmd --version`, or "unknown".
-
-    CODEVIZ_GDB can name any program, so this gets the same guards as a real run: its own process
-    group (killed as a whole, so no child outlives it), a CPU and file-size limit, and an empty
-    temporary working folder. A plain subprocess.run with a timeout kills only the direct child.
-    """
-    proc = None
-    try:
-        with tempfile.TemporaryDirectory(prefix="codeviz-ver-") as folder:
-            proc = subprocess.Popen([cmd, "--version"], cwd=folder, env=env, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                                    preexec_fn=limiter(3, file_bytes=VERSION_FILE_BYTES))
-            try:
-                out, _ = proc.communicate(timeout=3)
-            finally:
-                kill_group(proc)
-        m = re.search(r"(\d+\.\d+(?:\.\d+)?)", out.splitlines()[0]) if out else None
-        return m.group(1) if m else "unknown"
-    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
-        return "unknown"
+    """First version number printed by `cmd --version`. Runs with the same guards as a real run: its own process group
+    (so a timeout kills everything it started), a file-size cap and a throwaway working folder. Without them a broken
+    or substituted tool could leave a child behind that writes until the disk is full."""
+    with tempfile.TemporaryDirectory(prefix="codeviz-version-") as cwd:
+        try:
+            proc = subprocess.Popen([cmd, "--version"], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, errors="replace",
+                                    preexec_fn=None if NATIVE_WINDOWS else limiter(3, file_bytes=VERSION_FILE_BYTES))
+        except (OSError, subprocess.SubprocessError):
+            return "unknown"
+        try:
+            out, _ = proc.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            out = ""
+        finally:
+            if not NATIVE_WINDOWS:
+                kill_group(proc)   # also ends anything it left running in the background
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+    m = re.search(r"(\d+\.\d+(?:\.\d+)?)", out.splitlines()[0]) if out else None
+    return m.group(1) if m else "unknown"
 
 
 def child_env(extra=None):

@@ -162,6 +162,8 @@ export function parseTrace(raw: string, opts: ParseOptions = {}): Trace {
   if (t.error !== undefined) {
     const e = record(t.error, 'error'); text(e.type, 'error.type');
     if (e.line !== undefined) integer(e.line, 'error.line');
+    if (e.column !== undefined) integer(e.column, 'error.column');
+    if (e.message !== undefined) text(e.message, 'error.message');
   }
   if (t.diagnostics !== undefined) {
     const list = array(t.diagnostics, 'diagnostics');

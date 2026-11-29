@@ -78,7 +78,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 | `cpp_trace.py`, `cpp_gdb_worker.py` | C++ tracer: compile, sanitizer run, and gdb stepping worker |
 | `backend/` | FastAPI app, example programs, backend tests and C++ test programs |
 | `frontend/` | Vite + React 19 + TypeScript replay UI, with unit and browser tests |
-| `fixtures/`, `examples/` | Baseline Python programs with hand-written expected traces, and generated traces |
+| `fixtures/`, `examples/` | Baseline Python programs with hand-written expected traces, and generated traces (regenerate with `CODEVIZ_WRITE_EXAMPLES=1 python -m pytest -q test_trace.py`; a normal test run leaves them alone) |
 | `test_trace.py` | Tests for the baseline fixtures and edge scenarios |
 
 ## Documentation

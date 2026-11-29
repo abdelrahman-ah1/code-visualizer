@@ -403,6 +403,7 @@ def run(root):
     status = "ok"
     error = None
     limit_hit = None
+    diagnostics = []
     # Pooled output (node-pool/2, see frontend/src/parseTrace.ts): each distinct heap node and frame list is written once
     # to its own file; an event refers to them by position. Output text is appended as it grows; an event stores its length.
     side = {}
@@ -496,8 +497,17 @@ def run(root):
         try:
             # Explicitly reject constructs whose scheduling this starter cannot model.
             import ast
-            tree = ast.parse(req["source"])
-            if any(isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.GeneratorExp)) for node in ast.walk(tree)):
+            try:
+                tree = ast.parse(req["source"], FILENAME)
+            except (SyntaxError, ValueError) as exc:
+                # The program never started: report where and why the parser stopped, the way the C++ side reports
+                # compile errors, so the UI can show it in Findings instead of an empty recording.
+                status, error, found = "error", *_parse_failure(exc)
+                diagnostics.append(found)
+                tree = None
+            if tree is None:
+                pass
+            elif any(isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.GeneratorExp)) for node in ast.walk(tree)):
                 status = "unsupported"
             else:
                 # The rewritten tree is what runs: it notes the cell, row or key each line touches, then does the same
@@ -514,12 +524,29 @@ def run(root):
             status = "output_limit"
             limit_hit = {"kind": "output_chars", "limit": req["max_output"]}
         except BaseException as exc:
+            sys.settrace(None)   # nothing below should be recorded as a step of the user's program
             status = "error"
             error = {"type": type(exc).__name__}
             if isinstance(exc, MemoryError):
                 limit_hit = {"kind": "memory", "limit": 256 * 1024 * 1024}
             if isinstance(exc, SyntaxError):
                 error["line"] = exc.lineno
+            else:
+                line = _user_line(exc)
+                if line:
+                    error["line"] = line
+                message = _safe_message(exc)
+                if message:
+                    error["message"] = message
+                if isinstance(exc, SystemExit):
+                    found = {"source": "runtime", "severity": "info", "kind": "exit-code",
+                             "message": "The program called exit(%s)." % (message or "")}
+                else:
+                    found = {"source": "runtime", "severity": "error", "kind": "uncaught-exception",
+                             "message": "Uncaught %s%s" % (error["type"], ": " + message if message else "")}
+                if line:
+                    found["line"] = line
+                diagnostics.append(found)
         finally:
             sys.settrace(None)
     flush_accesses(count - 1)
@@ -536,7 +563,57 @@ def run(root):
         final["limit_hit"] = limit_hit
     if error:
         final["error"] = error
+    if diagnostics:
+        final["diagnostics"] = diagnostics
     (root / "final.json").write_text(json.dumps(final, ensure_ascii=True), encoding="utf-8")
+
+
+MAX_MESSAGE = 300
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def _user_line(exc):
+    """Line of the user's program where an uncaught exception came from: the deepest traceback entry in their file."""
+    line, tb = None, exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_filename == FILENAME:
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    return line if type(line) is int and line >= 1 else None
+
+
+def _safe_message(exc):
+    """The exception's message, but only when building it cannot run code from the user's program: the exception must
+    be a built-in class (not a subclass they wrote) and every value str() would read must be a plain built-in value.
+    Otherwise None, and the UI shows just the type. Capped at MAX_MESSAGE characters."""
+    cls = type(exc)
+    if cls.__module__ != "builtins" or not all(type(a) in _PLAIN for a in exc.args):
+        return None
+    if isinstance(exc, OSError) and not all(type(getattr(exc, k, None)) in _PLAIN for k in ("filename", "filename2")):
+        return None
+    try:
+        message = str(exc)
+    except Exception:
+        return None
+    return message[:MAX_MESSAGE] if type(message) is str and message else None
+
+
+def _parse_failure(exc):
+    """(error, diagnostic) for source the parser rejected. The message is the parser's own text, never the result of
+    calling str() on an object from the user's program (nothing of theirs has run yet), and it is length-capped."""
+    message = exc.msg if isinstance(exc, SyntaxError) else (exc.args[0] if exc.args else "")
+    if type(message) is not str or not message:
+        message = "invalid syntax"
+    message = message[:MAX_MESSAGE]
+    error = {"type": type(exc).__name__ if isinstance(exc, SyntaxError) else "SyntaxError", "message": message}
+    found = {"source": "compiler", "severity": "error", "kind": "syntax-error", "message": message}
+    line = getattr(exc, "lineno", None)
+    if type(line) is int and line >= 1:
+        error["line"] = found["line"] = line
+        column = getattr(exc, "offset", None)
+        if type(column) is int and column >= 1:
+            error["column"] = found["column"] = column
+    return error, found
 
 
 if __name__ == "__main__":
