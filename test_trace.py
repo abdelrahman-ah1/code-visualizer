@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import unittest
 from trace_capture import capture, SCHEMA
@@ -27,7 +28,9 @@ class Fixtures(unittest.TestCase):
             with self.subTest(program=source_path.stem):
                 expected = json.loads(source_path.with_suffix(".expected.json").read_text())
                 result = capture(source_path.read_text(), expected.get("stdin", ""), expected.get("timeout", 2.0))
-                (ROOT / "examples" / f"{source_path.stem}.trace.json").write_text(json.dumps(result, indent=2))
+                if os.environ.get("CODEVIZ_WRITE_EXAMPLES") == "1":
+                    # Opt-in: a plain test run must not rewrite committed files (traces differ between Python versions).
+                    (ROOT / "examples" / f"{source_path.stem}.trace.json").write_text(json.dumps(result, indent=2))
                 self.assertEqual(result["schema_version"], SCHEMA)
                 self.assertEqual(result["status"], expected["status"])
                 events = result["events"]
