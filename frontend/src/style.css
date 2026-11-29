@@ -341,3 +341,15 @@ kbd { font:12px ui-monospace, monospace; border:1px solid var(--line); border-bo
 .info-button[aria-expanded=true], .info-button:hover { color:var(--accent); border-color:var(--accent); }
 .info-pop { position:absolute; z-index:30; left:0; top:24px; width:min(320px, 80vw); padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--ink); font:400 12.5px/1.5 system-ui, sans-serif; text-transform:none; letter-spacing:0; box-shadow:0 6px 24px rgb(0 0 0 / .3); white-space:normal; }
 h2 .info { margin-left:6px; }
+/* UI step 3: example cards on the first screen. */
+.example-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; margin:18px auto 10px; max-width:980px; text-align:left; }
+.example-card { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:14px 16px; min-height:96px; border-radius:10px; background:var(--panel); }
+.example-card b { font-size:15px; color:var(--ink); }
+.example-card span:last-child { color:var(--muted); font-size:13px; line-height:1.45; }
+.example-card:hover:not(:disabled) { border-color:var(--accent); transform:translateY(-1px); }
+.card-lang { font:600 10px ui-monospace, monospace; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+@media(prefers-reduced-motion:reduce) { .example-card:hover:not(:disabled) { transform:none; } }
+.welcome { max-width:1000px; padding:48px 20px; }
+.welcome > p { max-width:600px; margin-left:auto; margin-right:auto; }
+.example-card, .example-card span { text-align:left; }
+.example-cards { grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); }

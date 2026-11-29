@@ -23,6 +23,15 @@ const DRAFT_KEY = 'codeviz.draft.v1';
 // Visualization plan D4: "Simple view" hides object IDs and technical side notes for beginners. Remembered in this browser.
 const DETAIL_KEY = 'codeviz.detail.v1';
 const readSimple = () => { try { return localStorage.getItem(DETAIL_KEY) === 'simple'; } catch { return false; } };
+// UI step 3: the first screen offers a few one-click examples, each chosen to show one idea.
+const CARDS = [
+  { file: '05_alias', label: 'Explore alias example', title: 'Two names, one list', what: 'Aliasing: two arrows into the same list.' },
+  { file: '03_recursion', label: 'Explore recursion example', title: 'Recursion', what: 'Stacked frames for factorial, and the values coming back.' },
+  { file: '12_linked_list_insert', label: 'Explore linked list example', title: 'Linked list insert', what: 'Re-pointing next to put a node in the middle.' },
+  { file: '14_array_mutation', label: 'Explore list example', title: 'Lists change in place', what: 'append, insert and pop on a list two names share.' },
+  { file: 'cpp_04_binary_tree_insert', label: 'Explore C++ tree example', title: 'C++ binary tree', what: 'Pointers left and right as keys are inserted.' },
+  { file: 'cpp_06_use_after_free', label: 'Explore C++ memory example', title: 'C++ use after free', what: 'A dangling pointer, caught by the memory check.' },
+];
 const STARTERS: Record<Language, string> = {
   python: 'a = [1]\nb = a\nb.append(2)\nprint(a)\n',
   cpp: '#include <iostream>\n\nint main() {\n    int* p = new int(5);\n    int* q = p;\n    *q = 7;\n    std::cout << *p << "\\n";\n    delete p;\n    return 0;\n}\n',
@@ -87,13 +96,16 @@ export function App() {
     }
     catch { if (id === revision.current) { setError('Could not read this file.'); setBusy(false); } }
   }
-  async function example(file: string) {
+  // `intoEditor`: also put the example's program in the editor, so it can be changed and run again (the example cards).
+  async function example(file: string, intoEditor = false) {
     if (!file) return;
     const id = begin();
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}examples/${file}.trace.json`);
       if (!response.ok) throw new Error('Missing example');
-      accept(await response.text(), `${file}.trace.json`, id);
+      const text = await response.text();
+      accept(text, `${file}.trace.json`, id);
+      if (intoEditor && id === revision.current) { try { const source = String(JSON.parse(text).source ?? ''); if (source) setDraft((d) => ({ ...d, source, language: file.startsWith('cpp_') ? 'cpp' : 'python' })); } catch { /* the recording still opened */ } }
     } catch { if (id === revision.current) { setError('Could not load example. Use npm run dev or import a local JSON file.'); setBusy(false); } }
   }
   // Result of a backend run: same validation path as a file, then scroll the replay into view.
@@ -159,10 +171,13 @@ export function App() {
   }
   const toggleSimple = () => { const next = !simple; setSimple(next); try { localStorage.setItem(DETAIL_KEY, next ? 'simple' : 'full'); } catch { /* not remembered: fine */ } };
   const stale = trace && ranSource !== null && ranSource !== draft.source;
-  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell"><header><div><p className="eyebrow">CODE VISUALIZER / {embedded ? 'SHARED SESSION' : 'MILESTONE 5'}</p><h1>Execution, one step at a time.</h1><p className="subtitle">{embedded ? 'An exported recording. It replays offline and never runs code.' : 'Write Python or C++, record a run on this computer, then step through it with breakpoints and watches.'}</p></div><div className="header-buttons"><button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">{simple ? 'Full detail' : 'Simple view'}</button><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button></div></header>
+  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell"><header><div><p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p><h1>Execution, one step at a time.</h1><p className="subtitle">{embedded ? 'An exported recording. It replays offline and never runs code.' : 'Write Python or C++, record a run on this computer, then step through it with breakpoints and watches.'}</p></div><div className="header-buttons"><button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">{simple ? 'Full detail' : 'Simple view'}</button><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button></div></header>
     {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined} source={draft.source} stdin={draft.stdin} onSource={(source) => setDraft((d) => ({ ...d, source }))} onStdin={(stdin) => setDraft((d) => ({ ...d, stdin }))} language={draft.language} onLanguage={(language) => setDraft((d) => ({ ...d, language, source: d.source.trim() === '' || d.source === STARTERS[d.language] ? STARTERS[language] : d.source }))} onResult={runResult}/>}
     {!embedded && <section className="loader" aria-label="Load recording"><label className="file-label">Open trace JSON<input type="file" accept=".json,.gz,application/json,application/gzip" onChange={upload}/></label><label className="example-label">Or explore a fixture<select aria-label="Example trace" value="" onChange={(e) => void example(e.target.value)}><option value="">Choose example...</option>{examples.map((file) => <option key={file} value={file}>{file.replaceAll('_', ' ')}</option>)}</select></label><Info label="About recordings">Saved recordings replay without the backend. Local files stay in this browser. Up to 20 MiB unpacked / 10,000 events; .json and .json.gz.</Info></section>}
     {busy && <p role="status">Reading trace...</p>}{error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
-    <div id="replay">{trace ? <><div className="recording-name">{name}{!embedded && <> <button className="export" onClick={() => void exportSession()}>Export session (.html)</button>{gzipSupported() && <> <button className="export" onClick={() => void saveGz()}>Save recording (.json.gz)</button> <button className="export" onClick={() => void saveCompact()}>Save compact (.json.gz)</button></>}</>}</div>{embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}{!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}{runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}{stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}{notice && <p role="status" data-testid="export-notice">{notice}</p>}<Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint} watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/></> : <section className="welcome"><span className="welcome-number">01 → 02 → 03</span><h2>Record a run, then replay it.</h2><p>Press Run and record on the program above, or start with the alias fixture: two variables, one list.</p><button className="primary" onClick={() => void example('05_alias')}>Explore alias example</button><p className="hint">A line snapshot is captured before the highlighted line executes.</p></section>}</div>
+    <div id="replay">{trace ? <><div className="recording-name">{name}{!embedded && <> <button className="export" onClick={() => void exportSession()}>Export session (.html)</button>{gzipSupported() && <> <button className="export" onClick={() => void saveGz()}>Save recording (.json.gz)</button> <button className="export" onClick={() => void saveCompact()}>Save compact (.json.gz)</button></>}</>}</div>{embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}{!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}{runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}{stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}{notice && <p role="status" data-testid="export-notice">{notice}</p>}<Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint} watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/></> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2><p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
+      <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>
+        <span className="card-lang">{c.file.startsWith('cpp_') ? 'C++' : 'Python'}</span><b>{c.title}</b><span>{c.what}</span></button>)}</div>
+      <p className="hint">Or write your own program above and press Run and record.</p></section>}</div>
     <footer>Trace v1.0 (Python and C++) · Local backend + file-based replay · Breakpoints and watches read recorded events · Source and output are displayed as text</footer></div></main>;
 }
