@@ -524,12 +524,29 @@ def run(root):
             status = "output_limit"
             limit_hit = {"kind": "output_chars", "limit": req["max_output"]}
         except BaseException as exc:
+            sys.settrace(None)   # nothing below should be recorded as a step of the user's program
             status = "error"
             error = {"type": type(exc).__name__}
             if isinstance(exc, MemoryError):
                 limit_hit = {"kind": "memory", "limit": 256 * 1024 * 1024}
             if isinstance(exc, SyntaxError):
                 error["line"] = exc.lineno
+            else:
+                line = _user_line(exc)
+                if line:
+                    error["line"] = line
+                message = _safe_message(exc)
+                if message:
+                    error["message"] = message
+                if isinstance(exc, SystemExit):
+                    found = {"source": "runtime", "severity": "info", "kind": "exit-code",
+                             "message": "The program called exit(%s)." % (message or "")}
+                else:
+                    found = {"source": "runtime", "severity": "error", "kind": "uncaught-exception",
+                             "message": "Uncaught %s%s" % (error["type"], ": " + message if message else "")}
+                if line:
+                    found["line"] = line
+                diagnostics.append(found)
         finally:
             sys.settrace(None)
     flush_accesses(count - 1)
@@ -552,6 +569,33 @@ def run(root):
 
 
 MAX_MESSAGE = 300
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def _user_line(exc):
+    """Line of the user's program where an uncaught exception came from: the deepest traceback entry in their file."""
+    line, tb = None, exc.__traceback__
+    while tb is not None:
+        if tb.tb_frame.f_code.co_filename == FILENAME:
+            line = tb.tb_lineno
+        tb = tb.tb_next
+    return line if type(line) is int and line >= 1 else None
+
+
+def _safe_message(exc):
+    """The exception's message, but only when building it cannot run code from the user's program: the exception must
+    be a built-in class (not a subclass they wrote) and every value str() would read must be a plain built-in value.
+    Otherwise None, and the UI shows just the type. Capped at MAX_MESSAGE characters."""
+    cls = type(exc)
+    if cls.__module__ != "builtins" or not all(type(a) in _PLAIN for a in exc.args):
+        return None
+    if isinstance(exc, OSError) and not all(type(getattr(exc, k, None)) in _PLAIN for k in ("filename", "filename2")):
+        return None
+    try:
+        message = str(exc)
+    except Exception:
+        return None
+    return message[:MAX_MESSAGE] if type(message) is str and message else None
 
 
 def _parse_failure(exc):

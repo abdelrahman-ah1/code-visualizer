@@ -84,6 +84,44 @@ class TraceEndpoint(unittest.TestCase):
         self.assertEqual(data["events"], [])
         self.assertTrue(data["complete"])
 
+    def test_runtime_error_reports_message_and_line(self):
+        data = post({"source": "x = 1\ny = x / 0\n"}).json()
+        self.assertEqual(data["status"], "error")
+        self.assertEqual(data["error"], {"type": "ZeroDivisionError", "line": 2, "message": "division by zero"})
+        [found] = data["diagnostics"]
+        self.assertEqual((found["source"], found["kind"], found["line"]), ("runtime", "uncaught-exception", 2))
+        self.assertEqual(found["message"], "Uncaught ZeroDivisionError: division by zero")
+
+    def test_runtime_error_line_is_where_it_was_raised_inside_a_function(self):
+        data = post({"source": "def f(n):\n    return [1][n]\nf(5)\n"}).json()
+        self.assertEqual((data["error"]["type"], data["error"]["line"]), ("IndexError", 2))
+
+    def test_message_is_never_built_by_running_the_programs_own_code(self):
+        # A user-defined exception, or a built-in one holding a user object, would run their __str__/__repr__.
+        for source in ("class E(Exception):\n    def __str__(self):\n        print('RAN')\n        return 's'\nraise E()\n",
+                       "class O:\n    def __repr__(self):\n        print('RAN')\n        return 'o'\nraise ValueError(O())\n",
+                       "class O:\n    def __repr__(self):\n        print('RAN')\n        return 'o'\n{}[O()]\n"):
+            with self.subTest(source=source):
+                data = post({"source": source}).json()
+                self.assertEqual(data["status"], "error")
+                self.assertNotIn("message", data["error"])
+                self.assertNotIn("RAN", data["stdout"])
+                self.assertEqual(data["error"]["line"], 5)
+
+    def test_runtime_message_is_capped(self):
+        data = post({"source": "raise ValueError('x' * 5000)\n"}).json()
+        self.assertEqual(len(data["error"]["message"]), 300)
+
+    def test_sys_exit_is_a_note_not_an_uncaught_error(self):
+        data = post({"source": "import sys\nsys.exit(3)\n"}).json()
+        [found] = data["diagnostics"]
+        self.assertEqual((found["severity"], found["kind"], found["message"]), ("info", "exit-code", "The program called exit(3)."))
+
+    def test_caught_exception_adds_no_diagnostic(self):
+        data = post({"source": "try:\n    1 / 0\nexcept ZeroDivisionError:\n    pass\n"}).json()
+        self.assertEqual(data["status"], "ok")
+        self.assertNotIn("diagnostics", data)
+
     def test_syntax_error_explains_itself_like_a_compile_error(self):
         # The UI shows diagnostics in Findings, the same way it shows C++ compile errors.
         data = post({"source": "def f(:\n    pass\n"}).json()
