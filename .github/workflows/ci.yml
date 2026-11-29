@@ -1,7 +1,5 @@
 # Runs every check on each push and pull request: backend tests (including the C++ recorder and the
 # trace integrity check), type check, unit tests, and the browser tests (including the arrow layout check).
-# The npm and browser steps have not completed a run yet (they were skipped while the pytest step failed),
-# so the first green pytest run may still surface small issues there.
 name: ci
 on: [push, pull_request]
 jobs:

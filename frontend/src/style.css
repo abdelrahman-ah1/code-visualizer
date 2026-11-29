@@ -167,7 +167,9 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .sticky-bar { background:var(--bg); padding-bottom:6px; border-bottom:1px solid var(--line); margin-bottom:10px; }
 .sticky-bar .controls { padding:8px 0; }
 .sticky-bar .event-status { margin-bottom:4px; padding:8px 14px; }
-.sticky-bar .breakpoint-note { margin:0 0 4px; }
+.sticky-bar .note-row { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:6px; margin:0 0 4px; }
+.sticky-bar .breakpoint-note { margin:0; }
+.note-row > .link-button { font-size:12px; }
 .col-left .output-grid { grid-template-columns:1fr 1fr; }
 .col-left .output pre { max-height:64px; overflow:auto; margin:0; }
 .col-left .output { padding:10px 14px; }
@@ -339,7 +341,7 @@ kbd { font:12px ui-monospace, monospace; border:1px solid var(--line); border-bo
 .info { position:relative; display:inline-block; vertical-align:middle; }
 .info-button { min-height:0; width:18px; height:18px; padding:0; border-radius:50%; font:italic 600 11px Georgia, serif; line-height:16px; text-align:center; color:var(--muted); background:transparent; border:1px solid var(--line); }
 .info-button[aria-expanded=true], .info-button:hover { color:var(--accent); border-color:var(--accent); }
-.info-pop { position:absolute; z-index:30; left:0; top:24px; width:min(320px, 80vw); padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--ink); font:400 12.5px/1.5 system-ui, sans-serif; text-transform:none; letter-spacing:0; box-shadow:0 6px 24px rgb(0 0 0 / .3); white-space:normal; }
+.info-pop { position:absolute; z-index:30; left:0; top:24px; width:min(320px, calc(100vw - 16px)); box-sizing:border-box; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--ink); font:400 12.5px/1.5 system-ui, sans-serif; text-transform:none; letter-spacing:0; box-shadow:0 6px 24px rgb(0 0 0 / .3); white-space:normal; }
 h2 .info { margin-left:6px; }
 /* UI step 3: example cards on the first screen. */
 .example-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; margin:18px auto 10px; max-width:980px; text-align:left; }
