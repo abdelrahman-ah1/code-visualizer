@@ -31,12 +31,17 @@ test('paste code, run, replay: alias program shows one shared list', async ({ pa
 test('built-in examples load into the editor and run, including input', async ({ page }) => {
   await page.getByLabel('Example program').selectOption('08_stdout_input');
   await expect((await ed(page))).toHaveValue(/input\(\)/);
+  await expect(page.getByLabel('Example program')).toHaveValue('08_stdout_input');   // the menu names the chosen example
   await run(page).click();
   await expect(page.getByText(/Event 1 of \d+/)).toBeVisible();
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(page.getByTestId('stdout')).toContainText('Hello Ada');
   await page.getByLabel('Example program').selectOption('16_bubble_sort');
   await expect((await ed(page))).toHaveValue(/data\[j\]/);
+  await expect(page.getByLabel('Example program')).toHaveValue('16_bubble_sort');
+  await (await ed(page)).press('End');
+  await (await ed(page)).type('# my change');
+  await expect(page.getByLabel('Example program')).toHaveValue('');                  // edited code is no longer the example
 });
 
 test('failed runs are shown honestly, never as success', async ({ page }) => {

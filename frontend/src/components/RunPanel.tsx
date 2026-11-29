@@ -44,6 +44,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   useEffect(() => { void check(); return () => controller.current?.abort(); }, [check]);
 
   const shown = examples.filter((x) => (x.language ?? 'python') === language);
+  const chosen = shown.find((x) => x.source === source)?.id ?? '';
   const cppMissing = language === 'cpp' && backend.state === 'online' && backend.cpp !== null && !backend.cpp.available;
   const size = bytesOf(source), tooBig = size > MAX_SOURCE_BYTES;
   async function run() {
@@ -74,9 +75,10 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
 
   return <section className={`panel run-panel${collapsed ? ' collapsed' : ''}`} aria-label="Run your code"><div className="run-head"><h2>Write code <small>{LANGUAGE_NAMES[language]} · runs on this computer</small></h2>
     <span className={`backend-badge ${backend.state}`} role="status" data-testid="backend-state">{backend.state === 'online' ? `Backend online${backend.python ? ` · Python ${backend.python}` : ''}` : backend.state === 'checking' ? 'Checking backend...' : 'Backend offline'}</span></div>
+    {/* The menu shows the example whose code is in the editor; after an edit it goes back to "Choose example...". */}
     <div className="run-bar">
       <label className="example-label">Language<select aria-label="Language" value={language} onChange={(e) => { onLanguage(e.target.value as Language); setMessage(''); }}><option value="python">Python</option><option value="cpp">C++</option></select></label>
-      <label className="example-label">Example program<select aria-label="Example program" value="" disabled={!shown.length} onChange={(e) => { const x = shown.find((p) => p.id === e.target.value); if (x) { onSource(x.source); onStdin(x.stdin); setMessage(''); } }}><option value="">{shown.length ? 'Choose example...' : 'Needs backend'}</option>{shown.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+      <label className="example-label">Example program<select aria-label="Example program" value={chosen} disabled={!shown.length} onChange={(e) => { const x = shown.find((p) => p.id === e.target.value); if (x) { onSource(x.source); onStdin(x.stdin); setMessage(''); } }}><option value="">{shown.length ? 'Choose example...' : 'Needs backend'}</option>{shown.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
       <label className="example-label">Event limit<select aria-label="Event limit" value={events} onChange={(e) => setEvents(Number(e.target.value))}>{EVENT_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
       <label className="example-label">Time limit<select aria-label="Time limit" value={timeout} onChange={(e) => setTimeoutSeconds(Number(e.target.value))}>{TIMEOUT_CHOICES.map((n) => <option key={n} value={n}>{n} s</option>)}</select></label>
     </div>
