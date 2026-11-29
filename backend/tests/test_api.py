@@ -81,6 +81,36 @@ class TraceEndpoint(unittest.TestCase):
         self.assertEqual(data["status"], "error")
         self.assertEqual(data["error"]["type"], "SyntaxError")
         self.assertEqual(data["error"]["line"], 2)
+        self.assertEqual(data["events"], [])
+        self.assertTrue(data["complete"])
+
+    def test_syntax_error_explains_itself_like_a_compile_error(self):
+        # The UI shows diagnostics in Findings, the same way it shows C++ compile errors.
+        data = post({"source": "def f(:\n    pass\n"}).json()
+        self.assertEqual(data["error"]["type"], "SyntaxError")
+        self.assertEqual((data["error"]["line"], data["error"]["column"]), (1, 7))
+        self.assertTrue(data["error"]["message"])
+        [found] = data["diagnostics"]
+        self.assertEqual((found["source"], found["severity"], found["kind"]), ("compiler", "error", "syntax-error"))
+        self.assertEqual((found["line"], found["column"], found["message"]), (1, 7, data["error"]["message"]))
+
+    def test_indentation_and_unclosed_bracket_errors_are_named(self):
+        indent = post({"source": "if True:\nx = 1\n"}).json()
+        self.assertEqual((indent["error"]["type"], indent["error"]["line"]), ("IndentationError", 2))
+        unclosed = post({"source": "x = [1,\n"}).json()
+        self.assertEqual(unclosed["error"]["type"], "SyntaxError")
+        self.assertIn("never closed", unclosed["error"]["message"])
+
+    def test_null_byte_in_source_is_a_syntax_error_not_a_crash(self):
+        data = post({"source": "x = 1\u0000\n"})
+        self.assertEqual(data.status_code, 200)
+        self.assertEqual(data.json()["status"], "error")
+        self.assertEqual(data.json()["diagnostics"][0]["kind"], "syntax-error")
+
+    def test_parse_error_message_is_capped(self):
+        data = post({"source": "x = 1\n" + "(" * 300 + "\n"}).json()
+        self.assertEqual(data["status"], "error")
+        self.assertLessEqual(len(data["error"]["message"]), 300)
 
     def test_timeout_keeps_partial_events_and_is_not_success(self):
         data = post({"source": "import time\nx = 1\ntime.sleep(5)\n", "timeout": 0.5}).json()
@@ -211,6 +241,16 @@ class Concurrency(unittest.TestCase):
             self.assertNotIn("boom", failed.text)
         with mock.patch.object(backend, "_slots", threading.BoundedSemaphore(1)):
             self.assertEqual(post({"source": "x = 1"}).status_code, 200)
+
+    def test_unexpected_error_on_any_route_is_generic_json_without_details(self):
+        quiet = TestClient(backend.app, base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
+        with mock.patch.object(backend, "cpp_status", side_effect=RuntimeError("secret /home/path")), \
+                self.assertLogs("codeviz.backend", "ERROR") as logged:
+            r = quiet.get("/api/health")
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(r.json()["error"]["code"], "internal_error")
+        self.assertNotIn("secret", r.text)
+        self.assertIn("secret /home/path", "\n".join(logged.output))   # the details stay in the server log
 
 
 if __name__ == "__main__":

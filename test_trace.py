@@ -100,6 +100,9 @@ class EdgeCases(unittest.TestCase):
     def test_syntax_error(self):
         result = capture("if:\n")
         self.assertEqual(result["error"]["type"], "SyntaxError")
+        self.assertEqual(result["error"]["line"], 1)
+        self.assertTrue(result["error"]["message"])
+        self.assertEqual(result["diagnostics"][0]["kind"], "syntax-error")
         self.assertEqual(result["events"], [])
 
     def test_caught_exception_is_not_run_failure(self):

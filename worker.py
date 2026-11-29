@@ -403,6 +403,7 @@ def run(root):
     status = "ok"
     error = None
     limit_hit = None
+    diagnostics = []
     # Pooled output (node-pool/2, see frontend/src/parseTrace.ts): each distinct heap node and frame list is written once
     # to its own file; an event refers to them by position. Output text is appended as it grows; an event stores its length.
     side = {}
@@ -496,8 +497,17 @@ def run(root):
         try:
             # Explicitly reject constructs whose scheduling this starter cannot model.
             import ast
-            tree = ast.parse(req["source"])
-            if any(isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.GeneratorExp)) for node in ast.walk(tree)):
+            try:
+                tree = ast.parse(req["source"], FILENAME)
+            except (SyntaxError, ValueError) as exc:
+                # The program never started: report where and why the parser stopped, the way the C++ side reports
+                # compile errors, so the UI can show it in Findings instead of an empty recording.
+                status, error, found = "error", *_parse_failure(exc)
+                diagnostics.append(found)
+                tree = None
+            if tree is None:
+                pass
+            elif any(isinstance(node, (ast.Yield, ast.YieldFrom, ast.Await, ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.GeneratorExp)) for node in ast.walk(tree)):
                 status = "unsupported"
             else:
                 # The rewritten tree is what runs: it notes the cell, row or key each line touches, then does the same
@@ -536,7 +546,30 @@ def run(root):
         final["limit_hit"] = limit_hit
     if error:
         final["error"] = error
+    if diagnostics:
+        final["diagnostics"] = diagnostics
     (root / "final.json").write_text(json.dumps(final, ensure_ascii=True), encoding="utf-8")
+
+
+MAX_MESSAGE = 300
+
+
+def _parse_failure(exc):
+    """(error, diagnostic) for source the parser rejected. The message is the parser's own text, never the result of
+    calling str() on an object from the user's program (nothing of theirs has run yet), and it is length-capped."""
+    message = exc.msg if isinstance(exc, SyntaxError) else (exc.args[0] if exc.args else "")
+    if type(message) is not str or not message:
+        message = "invalid syntax"
+    message = message[:MAX_MESSAGE]
+    error = {"type": type(exc).__name__ if isinstance(exc, SyntaxError) else "SyntaxError", "message": message}
+    found = {"source": "compiler", "severity": "error", "kind": "syntax-error", "message": message}
+    line = getattr(exc, "lineno", None)
+    if type(line) is int and line >= 1:
+        error["line"] = found["line"] = line
+        column = getattr(exc, "offset", None)
+        if type(column) is int and column >= 1:
+            error["column"] = found["column"] = column
+    return error, found
 
 
 if __name__ == "__main__":

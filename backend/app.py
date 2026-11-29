@@ -10,6 +10,7 @@ checked for a local Host header and, when present, an allowed Origin (see guard(
 """
 import hmac
 import json
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -44,6 +45,9 @@ DEFAULT_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173",
                    "http://127.0.0.1:4173", "http://localhost:4173"]
 MAX_BODY_BYTES = 300_000          # source is capped at 64 KiB and stdin at 8 KiB by capture()
 MAX_CONCURRENT_RUNS = int(os.environ.get("CODEVIZ_MAX_RUNS", "2"))
+
+
+log = logging.getLogger("codeviz.backend")
 
 
 def allowed_origins():
@@ -147,6 +151,14 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return fail(422, "invalid_request", f"{where}: {first.get('msg', 'invalid value')}")
 
 
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """Last line of defence for any route: log the details here, send the client only a generic JSON error.
+    A traceback in a response would leak file paths and internals once this runs anywhere but your own machine."""
+    log.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return fail(500, "internal_error", "Something went wrong on the server. Try again.")
+
+
 class TraceRequest(BaseModel):
     # Bounds mirror trace_capture.capture(); it re-validates them, this gives early clear errors.
     source: str = Field(max_length=65536)
@@ -213,6 +225,7 @@ def trace(req: TraceRequest):
         except ValueError as exc:  # size limits checked in bytes by the launchers
             return fail(413, "too_large", str(exc))
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
+            log.exception("Tracer failed (language=%s)", req.language)
             return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
         captured = time.perf_counter()
         # json.dumps directly: returning the dict would make FastAPI walk all ~100k values first.

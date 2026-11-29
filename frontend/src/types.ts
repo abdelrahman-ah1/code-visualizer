@@ -34,7 +34,7 @@ export interface Trace {
   runtime: { implementation: string; version: string };
   limits: { wall_seconds: number; events: number; output_chars: number };
   events: TraceEvent[]; status: RunStatus; complete: boolean;
-  stdout?: string; stderr?: string; error?: { type: string; line?: number };
+  stdout?: string; stderr?: string; error?: { type: string; line?: number; column?: number; message?: string };
   resource_limits_applied?: boolean;
   diagnostics?: Diagnostic[]; exit_code?: number; compile_ms?: number; trace_ms?: number;
 }
