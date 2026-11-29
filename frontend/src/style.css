@@ -353,3 +353,4 @@ h2 .info { margin-left:6px; }
 .welcome > p { max-width:600px; margin-left:auto; margin-right:auto; }
 .example-card, .example-card span { text-align:left; }
 .example-cards { grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); }
+.code-line.linked { background:color-mix(in srgb, var(--warn) 16%, var(--panel)); box-shadow:inset 3px 0 0 var(--warn); }

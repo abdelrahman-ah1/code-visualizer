@@ -40,6 +40,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines, simple) : null), [prevEvent, event, nullWord, lines, simple]);
   // UI step 1: keyboard shortcuts. Re-bound on each render, so the handler always sees the current step.
   const [help, setHelp] = useState(false);
+  const [hoverNames, setHoverNames] = useState<string[]>([]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const a = shortcutFor(e), n = trace.events.length, go = (i: number | undefined) => { if (i !== undefined) p.seek(i); };
@@ -69,7 +70,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     </div>
     <div className="replay-grid">
       <div className="col-left">
-        {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
+        {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} highlightNames={hoverNames} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
         {summary && <WhatChanged summary={summary}/>}
         <section className="panel output"><h2>Captured output <small>{atEnd ? 'final record, if available' : 'at this snapshot'}</small></h2>
         {(trace.stdout === undefined || trace.stderr === undefined) && <p className="warning">Final output is missing. At the end, the last checkpoint is shown and may lag.</p>}
@@ -77,7 +78,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
         </section>
       </div>
       <div className={`col-right ${shown === 'closed' ? 'closed' : ''}`}>
-        {event && <Structures nullWord={nullWord} source={trace.source} scene={scenes.get(p.index)} event={event} prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
+        {event && <Structures nullWord={nullWord} source={trace.source} onHoverNames={setHoverNames} scene={scenes.get(p.index)} event={event} prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
         <section className="panel tabs-panel" aria-label="Details">
           <div className="tabs" role="tablist" aria-label="Details panels">
             {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id} aria-controls="tabpanel" className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => setTab(shown === t.id ? 'closed' : t.id)}>{t.label}{t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} errors`}>{found}</span>}</button>)}

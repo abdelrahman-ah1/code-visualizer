@@ -5,6 +5,7 @@ import type { Link, Scene } from '../structures';
 import type { Value } from '../types';
 import { FRAMES_W, FramesColumn, layoutFrames } from './Frames';
 import { indexMarks } from '../indexmarks';
+import { namesFor } from '../changes';
 import type { IndexMark } from '../indexmarks';
 
 // Draws one Scene. Layout comes from structures.ts. This file only turns boxes and arrows into SVG.
@@ -36,7 +37,24 @@ function Pointer({ name, value, x, y, drawn, nullWord, strip }: { name: string; 
 }
 
 const ORPHAN_HINT = 'Not reachable through the captured roots at this step: no captured local, global, file-level static or top-level function-static leads to this block, directly or through other blocks. It is still allocated, so this is not a leak report. Statics in nested blocks or lambdas, thread-locals, registers and unmanaged buffers are not captured.';
-export const Structures = memo(function Structures({ scene, event, prev, prevScene, nullWord = 'None', source = '' }: { scene: Scene; event: TraceEvent; prev?: TraceEvent; prevScene?: Scene; nullWord?: string; source?: string }) {
+export const Structures = memo(function Structures({ scene, event, prev, prevScene, nullWord = 'None', source = '', onHoverNames }: { scene: Scene; event: TraceEvent; prev?: TraceEvent; prevScene?: Scene; nullWord?: string; source?: string; onHoverNames?: (names: string[]) => void }) {
+  // UI step 4: hover linking. Pointing at a variable row or at an object highlights the object, every variable row that
+  // refers to it, and (through onHoverNames) the source lines that use those names. Delegated from the SVG, styled by
+  // one generated rule, so the box renderers stay untouched.
+  const [hl, setHl] = useState<{ id?: string; name?: string } | null>(null);
+  const hoverAt = (t: EventTarget | null) => {
+    const el = t instanceof Element ? t : null, row = el?.closest('.frame-row'), boxEl = el?.closest('[data-testid^="box-"]');
+    const next = row ? { id: row.getAttribute('data-target') ?? undefined, name: row.getAttribute('data-name') ?? undefined }
+      : boxEl ? { id: boxEl.getAttribute('data-testid')!.slice(4) } : null;
+    if (next?.id === hl?.id && next?.name === hl?.name) return;
+    setHl(next);
+    onHoverNames?.(!next ? [] : next.id ? [...new Set([...(next.name ? [next.name] : []), ...namesFor(event, next.id, undefined, true)])] : next.name ? [next.name] : []);
+  };
+  const esc = (v: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(v) : v.replace(/["\\]/g, ''));
+  const hlRule = hl?.id ? `[data-testid="box-${esc(hl.id)}"] .node-box, [data-testid="box-${esc(hl.id)}"] .cell-box, [data-testid="box-${esc(hl.id)}"] .card-box { stroke: var(--warn); stroke-width: 3px; }
+    .frame-row[data-target="${esc(hl.id)}"] .frame-row-bg { fill: color-mix(in srgb, var(--warn) 22%, transparent); }
+    .frame-row[data-target="${esc(hl.id)}"] .var-arrow { stroke: var(--warn); stroke-width: 3; opacity: 1; }`
+    : hl?.name ? `.frame-row[data-name="${esc(hl.name)}"] .frame-row-bg { fill: color-mix(in srgb, var(--warn) 22%, transparent); }` : '';
   const [zoom, setZoom] = useState(1), box = useRef<HTMLDivElement>(null), drag = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   // Visualization plan A1: the frames column (variables with arrows into the diagram). On by default; the reader can hide it.
   const [showVars, setShowVars] = useState(true);
@@ -167,8 +185,9 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
       onPointerDown={(e) => { if (e.button === 0 && box.current) drag.current = { x: e.clientX, y: e.clientY, l: box.current.scrollLeft, t: box.current.scrollTop }; }}
       onPointerMove={(e) => { const d = drag.current; if (d && box.current && e.buttons === 1) box.current.scrollTo({ left: d.l - (e.clientX - d.x), top: d.t - (e.clientY - d.y) }); }}
       onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}>
-      <svg width={Math.ceil(totalW * zoom)} height={Math.ceil(totalH * zoom)} viewBox={`0 0 ${totalW} ${totalH}`} role="img" aria-label={summaries.join('. ')} data-testid="structure-svg" data-zoom={zoom}>
+      <svg onMouseOver={(e) => hoverAt(e.target)} onMouseLeave={() => hoverAt(null)} data-hl={hl?.id ?? hl?.name ?? undefined} width={Math.ceil(totalW * zoom)} height={Math.ceil(totalH * zoom)} viewBox={`0 0 ${totalW} ${totalH}`} role="img" aria-label={summaries.join('. ')} data-testid="structure-svg" data-zoom={zoom}>
         <defs><marker id="cv-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" className="arrowhead"/></marker><marker id="cv-arrowhead-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" className="arrowhead-muted"/></marker><marker id="cv-var-head" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10z" className="var-head"/></marker><marker id="cv-var-head-quiet" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10z" className="var-head quiet"/></marker></defs>
+        {hlRule && <style>{hlRule}</style>}
         <g className="heap-area" transform={offX ? `translate(${offX} 0)` : undefined}>
         {/* Visualization plan C2: objects that dropped out of this step fade out where they were, instead of vanishing. */}
         {ghosts.map(([id, b, type]) => <g key={`${id}@${event.step}`} className="ghost" data-testid={`ghost-${id}`} transform={`translate(${b.x} ${b.y})`}>

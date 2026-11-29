@@ -69,7 +69,7 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
           const lane = Math.max(4 - fb.y, tagTop - 16 - 4 * (k % 4)), turn = FRAMES.w + 6 + 4 * (k % 6);
           path = `M ${sx} ${sy} L ${turn - 8} ${sy} Q ${turn} ${sy} ${turn} ${sy + Math.sign(lane - sy) * 8} L ${turn} ${lane + Math.sign(sy - lane) * 8} Q ${turn} ${lane} ${turn + 8} ${lane} L ${tx - 8} ${lane} Q ${tx} ${lane} ${tx} ${lane + 8} L ${tx} ${tagTop - 2}`;
         }
-        return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`} data-testid={`var-${fi}-${r.name}`} data-target={target}>
+        return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`} data-testid={`var-${fi}-${r.name}`} data-target={target} data-name={r.isReturn ? undefined : r.name}>
           <title>{`${r.name}: ${target ? `refers to ${target}` : show(r.value, nullWord, 80)}`}</title>
           <rect className="frame-row-bg" x="2" y={y} width={FRAMES.w - 4} height={FRAMES.row}/>
           <text className="frame-name" x="8" y={cy + 4}>{clip(r.name, 11)}</text>
