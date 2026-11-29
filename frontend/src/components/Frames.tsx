@@ -9,6 +9,9 @@ import { show } from '../changes';
 // Two names that share one object therefore show two arrows into one box (aliasing, A3).
 export const FRAMES = { w: 168, x: 8, top: 10, head: 24, row: 19, pad: 6, gap: 14, margin: 40 };
 export const FRAMES_W = FRAMES.x + FRAMES.w + FRAMES.margin;   // width of the column, heap content starts after it
+// With the frames column shown, the heap content also starts this far down. The variable arrows run in lanes 16 to 28 px
+// above the name tags; without this room, arrows to the first row were all pushed into the same lane at the top edge.
+export const HEAP_TOP = 28;
 
 const DEFINITION = /^(function|class|type|builtin_function_or_method|module)$/;
 const frameTitle = (f: Frame) => (f.function === '<module>' ? 'Global frame' : f.function === '<globals>' ? 'Globals' : f.function);
@@ -63,11 +66,12 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
         const before = changed.get(`${fi}:${r.name}`), oldVal = before && before.kind === 'scalar' && r.value.kind === 'scalar' ? before : undefined;
         // Arrow from the dot to the variable's name tag above the target box (heap content is shifted right by FRAMES_W).
         // It climbs to a lane just above the tag row, runs right, then drops onto the tag, so it never crosses a node
-        // box or the node-to-node arrows. Each arrow gets its own lane height so parallel arrows stay apart.
+        // box or the node-to-node arrows. Each arrow gets its own lane height so parallel arrows stay apart (HEAP_TOP leaves
+        // room for all four lanes above the first row; the clamp to the top edge is only a backstop).
         let path = '';
         if (tb) {
           const k = arrowNo++;
-          const sx = FRAMES.w - 10, sy = cy, tx = FRAMES_W - FRAMES.x + tb.x + 14, tagTop = tb.y - GEOM.tagH + 4 - fb.y;
+          const sx = FRAMES.w - 10, sy = cy, tx = FRAMES_W - FRAMES.x + tb.x + 14, tagTop = HEAP_TOP + tb.y - GEOM.tagH + 4 - fb.y;
           const lane = Math.max(4 - fb.y, tagTop - 16 - 4 * (k % 4)), turn = FRAMES.w + 6 + 4 * (k % 6);
           path = `M ${sx} ${sy} L ${turn - 8} ${sy} Q ${turn} ${sy} ${turn} ${sy + Math.sign(lane - sy) * 8} L ${turn} ${lane + Math.sign(sy - lane) * 8} Q ${turn} ${lane} ${turn + 8} ${lane} L ${tx - 8} ${lane} Q ${tx} ${lane} ${tx} ${lane + 8} L ${tx} ${tagTop - 2}`;
         }

@@ -15,6 +15,20 @@ test('aliasing: two variables, two arrows, one object', async ({ page }) => {
   expect(Math.abs(end.y - tag.y)).toBeLessThan(6);
   expect(end.x).toBeGreaterThan(tag.x - 2); expect(end.x).toBeLessThan(tag.x + tag.width + 2);
 });
+test('arrows into an object in the first row keep their own lanes instead of sharing the top edge', async ({ page }) => {
+  await load(page, '05_alias');
+  await page.getByRole('button', { name: 'Last', exact: true }).click();
+  // The long horizontal run of each arrow ("L x lane" after the second bend) is its lane, in screen pixels.
+  const lanes = await page.locator('path.var-arrow[data-to="o1"]').evaluateAll((ps) => ps.map((p) => {
+    const n = p.getAttribute('d')!.match(/-?\d+(\.\d+)?/g)!.map(Number), m = (p as SVGPathElement).getScreenCTM()!;
+    return { lane: new DOMPoint(n[14], n[15]).matrixTransform(m).y, top: (p as SVGPathElement).ownerSVGElement!.getBoundingClientRect().top };
+  }));
+  expect(lanes).toHaveLength(2);
+  expect(Math.abs(lanes[0].lane - lanes[1].lane)).toBeGreaterThanOrEqual(3);
+  for (const l of lanes) expect(l.lane).toBeGreaterThan(l.top + 2);       // and both lie inside the drawing
+  const tag = (await page.locator('[data-testid="box-o1"] .tag').boundingBox())!;
+  for (const l of lanes) expect(l.lane).toBeLessThan(tag.y);                // above the name tag they drop onto
+});
 test('recursion: stacked frames, the current one is marked, scalars are written in the rows', async ({ page }) => {
   await load(page, '03_recursion');
   await page.getByLabel('Event timeline').fill('11');
