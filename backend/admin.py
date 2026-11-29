@@ -42,6 +42,7 @@ def run_backups(store, folder, keep, every_hours, prune_days, out):
     while True:
         try:
             path = store.backup(folder, keep)
+            (Path(folder) / ".last-ok").touch()   # the backup container's health check reads this
             removed = store.prune_runs(time.time() - prune_days * 86400) if prune_days else 0
             print(json.dumps({"event": "backup", "file": str(path), "bytes": path.stat().st_size,
                               "kept": keep, "run_log_pruned": removed}), file=out, flush=True)

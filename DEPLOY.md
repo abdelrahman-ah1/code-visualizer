@@ -10,7 +10,7 @@ browser ──HTTPS──▶ web (Caddy :443) ──/api──▶ api (FastAPI :
 
 ## 1. Server
 
-- Any Linux VM with Docker Engine 24+ and the compose plugin. 4 vCPU / 8 GB RAM handles a class (see "Capacity" below for measured numbers).
+- Any Linux VM with Docker Engine 25+ and the compose plugin. 4 vCPU / 8 GB RAM handles a class (see "Capacity" below for measured numbers).
 - A DNS `A`/`AAAA` record for your domain pointing at it, and ports 80 and 443 open (Caddy needs both to get the certificate).
 - **Unprivileged user namespaces must be allowed on the host** (bubblewrap needs them):
   - Ubuntu 23.10+ blocks them through AppArmor:

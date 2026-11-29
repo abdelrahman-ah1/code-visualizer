@@ -69,7 +69,12 @@ services:
       CODEVIZ_RUNNER_CONCURRENCY: ${CODEVIZ_RUNNER_CONCURRENCY:-}
       CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
       CODEVIZ_SENTRY_DSN: ${CODEVIZ_SENTRY_DSN:-}
-    healthcheck: { disable: true }   # no web server here; /api/ready and the codeviz_runners metric show live runners
+    # Healthy while its heartbeat reaches Redis (the runner touches the file after each one, every 5 s).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/codeviz-runner-alive') < 30 else 1)"]
+      interval: 15s
+      start_period: 30s
+      start_interval: 2s
     stop_grace_period: 45s           # on stop, running recordings finish before the runner leaves
     <<: *runner-limits
     depends_on:
@@ -107,7 +112,12 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges=true]
-    healthcheck: { disable: true }   # the image's check is for the web server, which this container does not run
+    # Healthy while the last checked backup is under 26 hours old (the first one is made at start).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/data/backups/.last-ok') < 26 * 3600 else 1)"]
+      interval: 5m
+      start_period: 60s
+      start_interval: 2s
     depends_on:
       api: { condition: service_healthy }
 

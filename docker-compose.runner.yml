@@ -26,6 +26,10 @@ services:
       CODEVIZ_RUNNER_CONCURRENCY: ${CODEVIZ_RUNNER_CONCURRENCY:-}
       CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
       CODEVIZ_SENTRY_DSN: ${CODEVIZ_SENTRY_DSN:-}
-    healthcheck: { disable: true }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/codeviz-runner-alive') < 30 else 1)"]
+      interval: 15s
+      start_period: 30s
+      start_interval: 2s
     stop_grace_period: 45s
     <<: *runner-limits

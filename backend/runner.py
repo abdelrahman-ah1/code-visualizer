@@ -28,6 +28,8 @@ from backend.app import MIN_FREE_BYTES, PUBLIC, free_disk_bytes  # noqa: E402  (
 from backend.shared import HEARTBEAT_SECONDS, Shared  # noqa: E402
 
 log = logging.getLogger("codeviz.runner")
+# Touched after every heartbeat that reached Redis; the container health check requires it to be recent.
+ALIVE_FILE = Path(os.environ.get("CODEVIZ_RUNNER_ALIVE_FILE", "/tmp/codeviz-runner-alive"))
 
 
 class Runner:
@@ -51,6 +53,10 @@ class Runner:
         while not self.stopping.is_set():
             try:
                 self.shared.heartbeat(self.id, self.info())
+                try:
+                    ALIVE_FILE.touch()
+                except OSError:
+                    pass
             except Exception as exc:   # Redis briefly unreachable: keep trying
                 log.warning(json.dumps({"event": "heartbeat_failed", "runner": self.id, "error": type(exc).__name__}))
             self.stopping.wait(HEARTBEAT_SECONDS)
