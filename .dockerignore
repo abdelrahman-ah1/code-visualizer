@@ -1,0 +1,16 @@
+.git
+.github
+**/node_modules
+**/__pycache__
+**/*.pyc
+.venv
+.venv-*
+data
+.env
+.codeviz-token
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+test-results*
+examples
+*.trace.json

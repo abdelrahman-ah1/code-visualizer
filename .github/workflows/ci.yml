@@ -34,3 +34,20 @@ jobs:
         env:
           CODEVIZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
           CODEVIZ_SANDBOX: 'on'
+
+  # Builds the production images and checks the whole stack (Caddy + api, the compose file's own security settings)
+  # end to end through HTTPS, with a self-signed certificate for localhost.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build and start the stack
+        run: |
+          printf 'CODEVIZ_DOMAIN=localhost\nCODEVIZ_SECRET_KEY=%s\nCODEVIZ_MAX_RUNS=2\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" > .env
+          docker compose up -d --build --wait --wait-timeout 180
+      - name: Smoke test through Caddy
+        run: deploy/smoke.sh https://localhost "$(docker compose exec -T api python -m backend.admin invite create --label ci | tail -1)" -k
+      - if: failure()
+        run: docker compose logs --no-color

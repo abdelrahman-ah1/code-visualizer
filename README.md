@@ -4,7 +4,7 @@ An interactive web app that records the execution of unmodified **Python** or **
 
 Status: Milestones 1 to 6 are done. See `plan.md` for the roadmap.
 
-> **Local use only, trusted programs only.** On Linux with `bubblewrap` installed, traced programs run in a sandbox (no network, no access to your files, see `backend/README.md`); without it they run as your OS user and can read files and use the network. An invite-only public mode with accounts and rate limits exists (`CODEVIZ_PUBLIC=1`, see `backend/README.md`), but deployment packaging (HTTPS, containers) is still to come, so do not expose the backend directly or run other people's code on your own computer. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
+> **Local use only, trusted programs only.** On Linux with `bubblewrap` installed, traced programs run in a sandbox (no network, no access to your files, see `backend/README.md`); without it they run as your OS user and can read files and use the network. An invite-only public mode with accounts and rate limits exists (`CODEVIZ_PUBLIC=1`, see `backend/README.md`), packaged for one Linux server with Docker and HTTPS in `DEPLOY.md`. Do not expose the development backend directly or run other people's code on your own computer. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
 
 ## How it works
 
@@ -33,6 +33,8 @@ Replay happens entirely in the browser from saved snapshots. Stepping back never
 - **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). **Full detail** brings them back; the choice is remembered.
 - **Details tabs**: Heap, Call stack, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
 - **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
+
+**Deploying for other people:** see `DEPLOY.md` (Docker Compose: Caddy for HTTPS + the sandboxed backend, invite-only sign-in, smoke test).
 
 ## Quick start
 

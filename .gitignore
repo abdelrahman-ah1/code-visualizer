@@ -5,3 +5,4 @@ __pycache__/
 !examples/*.trace.json
 .codeviz-token
 data/
+.env

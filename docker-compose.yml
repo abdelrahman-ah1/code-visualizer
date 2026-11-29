@@ -1,0 +1,51 @@
+# Production stack for an invite-only deployment on one Linux server. See DEPLOY.md.
+#   cp .env.example .env   # then edit it
+#   docker compose up -d --build
+services:
+  web:
+    build: { context: ., target: web }
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      CODEVIZ_DOMAIN: ${CODEVIZ_DOMAIN:?set CODEVIZ_DOMAIN in .env}
+    volumes:
+      - caddy_data:/data        # certificates
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The address people type. Override only when it is not https on the default port (e.g. a staging port).
+      CODEVIZ_PUBLIC_ORIGIN: ${CODEVIZ_PUBLIC_ORIGIN:-https://${CODEVIZ_DOMAIN:?set CODEVIZ_DOMAIN in .env}}
+      CODEVIZ_SECRET_KEY: ${CODEVIZ_SECRET_KEY:?set CODEVIZ_SECRET_KEY in .env}
+      CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
+    # Not published: only Caddy reaches it, over the compose network.
+    expose: ["8000"]
+    volumes:
+      - data:/data              # invites, users, run log (SQLite)
+    # The container itself is locked down; user programs are further isolated inside it by bubblewrap.
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777,exec  # each run's work folder (exec: compiled C++ runs from it); recordings are capped at 16 MiB per file
+    cap_drop: [ALL]
+    pids_limit: 512
+    mem_limit: 4g
+    init: true
+    # bubblewrap needs to create user namespaces (blocked by Docker's default seccomp and AppArmor profiles) and to
+    # mount a fresh /proc for each program (blocked while Docker masks parts of /proc). These lines relax the
+    # container's own filters, not the sandbox around user code (namespaces, no network, uid 65534, no capabilities).
+    # Trade-offs and the tighter follow-ups are in DEPLOY.md, "Hardening".
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+      - no-new-privileges=true
+
+volumes:
+  caddy_data:
+  caddy_config:
+  data:

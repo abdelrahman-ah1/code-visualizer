@@ -1,0 +1,36 @@
+# Serves the frontend and proxies /api to the backend. Caddy gets and renews the HTTPS certificate itself.
+# CODEVIZ_DOMAIN is the bare host name (codeviz.example.org); for a local test use "http://localhost".
+{$CODEVIZ_DOMAIN}
+
+encode zstd gzip
+
+header {
+	# Everything the page needs comes from this origin; nothing may frame it.
+	Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	Strict-Transport-Security "max-age=31536000"
+	X-Content-Type-Options "nosniff"
+	Referrer-Policy "same-origin"
+	Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+	X-Frame-Options "DENY"
+	-Server
+}
+
+handle /api/* {
+	# Caddy does not trust an incoming X-Forwarded-For, so the last entry it sends is the real client address
+	# (the backend reads it with CODEVIZ_TRUST_PROXY=1).
+	reverse_proxy api:8000 {
+		transport http {
+			response_header_timeout 60s
+		}
+	}
+}
+
+handle {
+	root * /srv
+	# Hashed asset names can be cached for a long time; the page itself must always be fresh.
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+	header /index.html Cache-Control "no-cache"
+	try_files {path} /index.html
+	file_server
+}
