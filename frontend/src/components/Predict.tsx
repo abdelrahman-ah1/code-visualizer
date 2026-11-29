@@ -1,19 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { TraceEvent } from '../types';
 import { makeQuestion } from '../predict';
 
 // Visualization plan D3: "predict, then reveal". Off by default. When on, each step asks one question
 // about the next snapshot; answering shows right or wrong, then "Show the step" moves forward.
-// The score lives only in this page (nothing is stored or sent).
-export function Predict({ events, index, lines, nullWord, onReveal }: { events: readonly TraceEvent[]; index: number; lines: string[]; nullWord: string; onReveal: () => void }) {
-  const [on, setOn] = useState(false), [picked, setPicked] = useState<{ step: number; choice: string } | null>(null), [score, setScore] = useState({ asked: 0, right: 0 });
+// The score lives only in this page (nothing is stored or sent). Replay owns the state, so closing the
+// details panel (which unmounts this component) keeps it; a new recording starts again from zero.
+export type PredictState = { on: boolean; picked: { step: number; choice: string } | null; score: { asked: number; right: number } };
+export const initialPredict: PredictState = { on: false, picked: null, score: { asked: 0, right: 0 } };
+export function Predict({ events, index, lines, nullWord, onReveal, state, setState }: { events: readonly TraceEvent[]; index: number; lines: string[]; nullWord: string; onReveal: () => void; state: PredictState; setState: (f: (s: PredictState) => PredictState) => void }) {
+  const { on, picked, score } = state;
   const q = useMemo(() => (on ? makeQuestion(events, index, lines, nullWord) : null), [on, events, index, lines, nullWord]);
-  useEffect(() => { if (picked && picked.step !== index) setPicked(null); }, [index, picked]);
   const answered = picked && picked.step === index ? picked.choice : null;
-  const choose = (o: string) => { if (!q || answered) return; setPicked({ step: index, choice: o }); setScore((s) => ({ asked: s.asked + 1, right: s.right + (o === q.answer ? 1 : 0) })); };
+  const choose = (o: string) => { if (!q || answered) return; setState((s) => ({ ...s, picked: { step: index, choice: o }, score: { asked: s.score.asked + 1, right: s.score.right + (o === q.answer ? 1 : 0) } })); };
   return <section className="panel predict" aria-label="Predict the next step" data-testid="predict">
     <h2>Predict <small>guess the next step before you see it</small>
-      <button type="button" className="predict-toggle" aria-pressed={on} data-testid="predict-toggle" onClick={() => setOn(!on)}>{on ? 'Stop predicting' : 'Start predicting'}</button></h2>
+      <button type="button" className="predict-toggle" aria-pressed={on} data-testid="predict-toggle" onClick={() => setState((s) => ({ ...s, on: !s.on }))}>{on ? 'Stop predicting' : 'Start predicting'}</button></h2>
     {on && <>
       <p className="predict-score" data-testid="predict-score">Score: {score.right} of {score.asked}</p>
       {!q ? <p className="hint">{index >= events.length - 1 ? 'This is the last step. Go back to try again.' : 'No question for this step. Press Next.'}</p> : <>

@@ -11,7 +11,8 @@ import { ValueView } from './ValueView';
 import { Watch } from './Watch';
 import { Diagnostics } from './Diagnostics';
 import { WhatChanged } from './WhatChanged';
-import { Predict } from './Predict';
+import { Predict, initialPredict } from './Predict';
+import type { PredictState } from './Predict';
 import { Info } from './Info';
 import { describeStep } from '../changes';
 import { SHORTCUTS, shortcutFor } from '../shortcuts';
@@ -32,6 +33,10 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const lines = useMemo(() => trace.source.split('\n'), [trace.source]);
   const [tab, setTab] = useState<TabId | 'closed' | null>(null);
   useEffect(() => setTab(null), [trace]);
+  // Predict's score and answer live here, not in Predict, so closing the details panel does not reset them.
+  const [predict, setPredict] = useState<PredictState>(initialPredict);
+  useEffect(() => setPredict(initialPredict), [trace]);
+  useEffect(() => setPredict((s) => (s.picked && s.picked.step !== p.index ? { ...s, picked: null } : s)), [p.index]);
   const found = (trace.diagnostics ?? []).filter((d) => d.severity === 'error').length;
   // Findings opens by itself when the recording has problems; otherwise Heap is open by default.
   const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
@@ -89,7 +94,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
             {shown === 'stack' && event && <CallStack event={event}/>}
             {shown === 'watch' && event && <Watch trace={trace} index={p.index} watches={watches} onAdd={onAddWatch} onRemove={onRemoveWatch} onSeek={p.seek}/>}
             {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
-            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)}/></div>}
+            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)} state={predict} setState={setPredict}/></div>}
             {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics}/> : <p className="hint">No findings for this recording.</p>)}
           </div>}
         </section>
