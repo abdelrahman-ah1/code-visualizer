@@ -354,3 +354,7 @@ h2 .info { margin-left:6px; }
 .example-card, .example-card span { text-align:left; }
 .example-cards { grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); }
 .code-line.linked { background:color-mix(in srgb, var(--warn) 16%, var(--panel)); box-shadow:inset 3px 0 0 var(--warn); }
+/* UI step 5: the previous value, crossed out, for one step. */
+.old-val, .cell-old { text-decoration:line-through; fill:var(--muted); opacity:.85; }
+.cell-old { font:10px ui-monospace, monospace; }
+.old-val { font-size:11px; }

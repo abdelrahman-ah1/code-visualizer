@@ -223,6 +223,8 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
             // A stack is a vertical column, cell 0 at the bottom, top marked; a queue is horizontal with front/back marks.
             // When the recording cut items off, the missing end is the one not marked: the true top/back was not captured.
             const cx = (i: number) => (box.stack ? 0 : i * GEOM.cell);
+            // UI step 5: a cell whose plain value just changed shows the old value small and crossed out above the new one.
+            const oldCell = (i: number, v: Value) => { const o = m === 'changed' ? prev?.heap[id]?.items?.[i] : undefined; return o && o.kind === 'scalar' && v.kind === 'scalar' && JSON.stringify(o) !== JSON.stringify(v) ? o : undefined; };
             const cy = (i: number) => (box.stack ? box.h - (i + 1) * GEOM.cell : 0);
             return <g key={id} className="vnode" data-testid={`box-${id}`} data-x={box.x} data-y={box.y} style={{ transform: `translate(${box.x}px, ${box.y}px)` }}>
               <title>{`${node.type} ${id}, length ${node.length ?? items.length}`}</title>
@@ -234,7 +236,8 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
                 const ring = ringAt(id, i), ringW = ring && ring.mode !== 'read' ? 4.2 : 2.2, ringPad = 1 + ringW / 2;
                 return <g key={i} className="cell"><g key={cm ? `${cm}${event.step}` : 's'} className={cm}>
                   <rect className="cell-box" x={cx(i)} y={cy(i)} width={GEOM.cell} height={GEOM.cell}/>
-                  <text className="cell-value" x={cx(i) + GEOM.cell / 2} y={cy(i) + GEOM.cell / 2 + 4} textAnchor="middle">{arrowed ? '•' : fmt(v, 5)}</text></g>
+                  <text className="cell-value" x={cx(i) + GEOM.cell / 2} y={cy(i) + GEOM.cell / 2 + (oldCell(i, v) ? 9 : 4)} textAnchor="middle">{arrowed ? '•' : fmt(v, 5)}</text>
+                  {oldCell(i, v) && <text className="cell-old" data-testid={`old-cell-${id}-${i}`} x={cx(i) + GEOM.cell / 2} y={cy(i) + 14} textAnchor="middle">{fmt(oldCell(i, v)!, 5)}</text>}</g>
                   {ring && <g className="access" data-testid={`access-ring-${id}-${i}`} data-mode={ring.mode} data-exact={ring.exact ? 'yes' : 'no'}>
                     <rect className={`access-ring${ring.mode !== 'read' ? ' strong' : ''}${ring.exact ? '' : ' guess'}`} x={cx(i) - ringPad} y={cy(i) - ringPad} width={GEOM.cell + ringPad * 2} height={GEOM.cell + ringPad * 2} rx={4} strokeWidth={ringW}/>
                     {ring.mode !== 'read' && <path className="access-in" d={`M ${cx(i) + GEOM.cell / 2 - 5} ${cy(i) - 13} L ${cx(i) + GEOM.cell / 2 + 5} ${cy(i) - 13} L ${cx(i) + GEOM.cell / 2} ${cy(i) - 6} Z`}/>}
