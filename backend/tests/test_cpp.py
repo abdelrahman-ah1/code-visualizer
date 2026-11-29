@@ -115,6 +115,17 @@ class Supported(unittest.TestCase):
         self.assertEqual((full["status"], full["complete"]), ("ok", True))
         self.assertGreater(len(full["events"]), 200)
 
+    def test_timeout_before_first_step_is_not_called_an_endless_loop(self):
+        # 0.05 s is the smallest allowed limit; gdb normally cannot reach main() that fast.
+        r = run("huffman_priority_queue", timeout=0.05, max_events=2000)
+        self.assertEqual(r["status"], "timeout")
+        if r["events"]:
+            self.skipTest("this machine recorded %d steps within 0.05 s" % len(r["events"]))
+        msg = diag(r, "timeout")["message"]
+        self.assertIn("before the first step", msg)
+        self.assertIn("capture is incomplete", msg)
+        self.assertNotIn("endless loop", msg)
+
     def test_all_nodes_freed_at_end_means_no_leak_finding(self):
         r = cpp_trace.capture_cpp((ROOT / "backend" / "cpp_examples" / "01_linked_list_swap.cpp").read_text(encoding="utf-8"))
         self.assertNotIn("memory-leak", kinds(r))
