@@ -37,7 +37,10 @@ class PythonEscapes(unittest.TestCase):
                    "print(os.getuid())\n")
         self.assertEqual(r["status"], "ok", r.get("error"))
         listing, flags, uid = r["stdout"].splitlines()
-        self.assertEqual(listing, "['worker.py']")          # not the repo, not the session token
+        # Not the repo, not the session token. A venv inside the repo (as in CI) is visible read-only, because the
+        # interpreter cannot start without it; it holds installed packages, nothing private.
+        venvs = {Path(p).relative_to(ROOT).parts[0] for p in sandbox._interpreter_paths() if Path(p).is_relative_to(ROOT)}
+        self.assertEqual(set(eval(listing)), {"worker.py"} | venvs)
         self.assertEqual(flags, "False False False")
         self.assertEqual(uid, str(sandbox.UID))
 
