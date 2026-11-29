@@ -32,13 +32,14 @@ export function layoutFrames(event: TraceEvent): { boxes: FrameBox[]; height: nu
   return { boxes, height: y };
 }
 // Rows whose value differs from the previous snapshot's same frame: they flash once.
-function changedRows(event: TraceEvent, prev?: TraceEvent): Set<string> {
-  const out = new Set<string>();
+// UI step 5: the value each changed row had before, so it can be shown crossed out for one step.
+function changedRows(event: TraceEvent, prev?: TraceEvent): Map<string, Value | undefined> {
+  const out = new Map<string, Value | undefined>();
   if (!prev) return out;
   event.frames.forEach((f, i) => {
     const p = prev.frames[i];
     if (!p || p.function !== f.function || p.depth !== f.depth) return;
-    for (const [k, v] of Object.entries(f.locals)) if (JSON.stringify(p.locals[k]) !== JSON.stringify(v)) out.add(`${i}:${k}`);
+    for (const [k, v] of Object.entries(f.locals)) if (JSON.stringify(p.locals[k]) !== JSON.stringify(v)) out.set(`${i}:${k}`, p.locals[k]);
   });
   return out;
 }
@@ -59,6 +60,7 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
         const y = FRAMES.head + ri * FRAMES.row, cy = y + FRAMES.row / 2;
         const target = r.value.kind === 'ref' ? r.value.id : undefined, tb = target ? scene.boxes[target] : undefined;
         const isNull = r.value.kind === 'scalar' && r.value.value === null;
+        const before = changed.get(`${fi}:${r.name}`), oldVal = before && before.kind === 'scalar' && r.value.kind === 'scalar' ? before : undefined;
         // Arrow from the dot to the variable's name tag above the target box (heap content is shifted right by FRAMES_W).
         // It climbs to a lane just above the tag row, runs right, then drops onto the tag, so it never crosses a node
         // box or the node-to-node arrows. Each arrow gets its own lane height so parallel arrows stay apart.
@@ -69,12 +71,12 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
           const lane = Math.max(4 - fb.y, tagTop - 16 - 4 * (k % 4)), turn = FRAMES.w + 6 + 4 * (k % 6);
           path = `M ${sx} ${sy} L ${turn - 8} ${sy} Q ${turn} ${sy} ${turn} ${sy + Math.sign(lane - sy) * 8} L ${turn} ${lane + Math.sign(sy - lane) * 8} Q ${turn} ${lane} ${turn + 8} ${lane} L ${tx - 8} ${lane} Q ${tx} ${lane} ${tx} ${lane + 8} L ${tx} ${tagTop - 2}`;
         }
-        return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`} data-testid={`var-${fi}-${r.name}`} data-target={target}>
+        return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`} data-testid={`var-${fi}-${r.name}`} data-target={target} data-name={r.isReturn ? undefined : r.name}>
           <title>{`${r.name}: ${target ? `refers to ${target}` : show(r.value, nullWord, 80)}`}</title>
           <rect className="frame-row-bg" x="2" y={y} width={FRAMES.w - 4} height={FRAMES.row}/>
           <text className="frame-name" x="8" y={cy + 4}>{clip(r.name, 11)}</text>
           {target ? (tb ? <circle className="frame-dot" cx={FRAMES.w - 10} cy={cy} r="4"/> : <text className="frame-val" x={FRAMES.w - 8} y={cy + 4} textAnchor="end">→ {target}</text>)
-            : <text className={`frame-val${isNull ? ' null' : ''}`} x={FRAMES.w - 8} y={cy + 4} textAnchor="end">{r.muted ? (r.value.kind === 'opaque' && r.value.type === 'type' ? 'class' : r.value.kind === 'opaque' ? r.value.type.replace(/^builtin_function_or_method$/, 'function') : '') : clip(show(r.value, nullWord, 14), 12)}</text>}
+            : <text className={`frame-val${isNull ? ' null' : ''}`} x={FRAMES.w - 8} y={cy + 4} textAnchor="end">{oldVal !== undefined && <tspan className="old-val" data-testid="old-val">{clip(show(oldVal, nullWord, 8), 7)}</tspan>}{oldVal !== undefined && ' '}{r.muted ? (r.value.kind === 'opaque' && r.value.type === 'type' ? 'class' : r.value.kind === 'opaque' ? r.value.type.replace(/^builtin_function_or_method$/, 'function') : '') : clip(show(r.value, nullWord, 14), 12)}</text>}
           {path && <path className={`var-arrow${fb.current ? '' : ' quiet'}`} d={path} data-from={`${fi}:${r.name}`} data-to={target} markerEnd={fb.current ? 'url(#cv-var-head)' : 'url(#cv-var-head-quiet)'}/>}
         </g>;
       })}

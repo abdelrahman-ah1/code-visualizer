@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CodeEditor } from './CodeEditor';
+import { Info } from './Info';
 
 // M4: paste code, run it through the LOCAL backend, get a trace back. The backend is
 // http://127.0.0.1:8000, reached through the dev server's /api proxy (see vite.config.ts), so
@@ -83,7 +84,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     {!collapsed && <details className="stdin"><summary>Program input (stdin){stdin ? ' · set' : ''}</summary><textarea aria-label="Program input" value={stdin} maxLength={8192} rows={2} onChange={(e) => onStdin(e.target.value)} spellCheck={false}/></details>}
     <div className="run-actions">{running ? <button type="button" onClick={cancel}>Cancel</button> : <button type="button" className="primary" onClick={() => void run()} disabled={tooBig || !source.trim() || cppMissing}>Run and record</button>}
       {onToggleCollapsed && <button type="button" className="edit-toggle" aria-expanded={!collapsed} onClick={onToggleCollapsed}>{collapsed ? 'Edit code' : 'Hide editor'}</button>}
-      <span className="hint">{running ? 'Tracing...' : 'Ctrl+Enter also runs. In the editor, Tab indents; press Esc then Tab to leave it.'}</span>
+      <span className="hint">{running ? 'Tracing...' : <>Ctrl+Enter runs. <Info label="About the editor">In the editor, Tab indents; press Esc then Tab to leave it.</Info></>}</span>
       <span className={`hint ${tooBig ? 'warning' : ''}`}>{size.toLocaleString()} / {MAX_SOURCE_BYTES.toLocaleString()} bytes</span></div>
     {!collapsed && language === 'cpp' && <p className="run-twice warning" data-testid="run-twice-warning"><b>C++ runs your program twice:</b> once for the step-by-step recording and once for the memory check. Each run gets its own empty working folder, so relative file names do not collide. Files written with absolute paths, and network calls, can still happen twice.</p>}
     {cppMissing && backend.state === 'online' && backend.cpp?.unsupported_platform && <div className="offline-help" data-testid="cpp-unsupported"><b>C++ mode is not available on native Windows.</b> It needs gdb under Linux. Use WSL2 (see WSL_SETUP.md) to record C++. Python mode works here.</div>}
@@ -91,6 +92,6 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     {message && <div className="error" role="alert" data-testid="run-error"><b>Run failed</b><p>{message}</p></div>}
     {info && !message && <p className="hint" data-testid="run-info">Recorded {(info.bytes / 1e6).toFixed(2)} MB in {Math.round(info.roundTripMs)} ms{info.serverMs !== null ? `, of which ${Math.round(info.serverMs)} ms on the backend` : ''}.</p>}
     {backend.state === 'offline' && <div className="offline-help" data-testid="offline-help"><b>Backend not running.</b> Opening saved recordings below still works. To run code, open a second terminal in the repository folder:<pre>{`pip install -r backend/requirements.txt\npython -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`}</pre><button type="button" onClick={() => void check()}>Check again</button></div>}
-    <p className="hint">Run only programs you trust. They run as you, can read your files and use the network, and the backend is not a sandbox. Nothing is sent anywhere except to the backend on this computer.</p>
+    <p className="hint">Run only programs you trust. <Info label="Why only trusted programs">They run as you, can read your files and use the network, and the backend is not a sandbox. Nothing is sent anywhere except to the backend on this computer.</Info></p>
   </section>;
 }

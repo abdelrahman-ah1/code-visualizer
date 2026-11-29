@@ -1,0 +1,23 @@
+import { test, expect } from '@playwright/test';
+// UI step 3: one-click example cards on the first screen.
+test.beforeEach(async ({ page }) => { await page.goto('/'); });
+test('six example cards; one click opens the recording and puts its code in the editor', async ({ page }) => {
+  await expect(page.locator('.example-card')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Explore recursion example' }).click();
+  await expect(page.locator('.recording-name')).toContainText('03_recursion');
+  await expect(page.locator('.frame-box')).toHaveCount(1);
+  await expect(page.getByLabel('Python source code')).toHaveValue(/def factorial/);
+  await expect(page.getByTestId('stale-note')).toHaveCount(0);            // the editor matches the recording
+});
+test('a C++ card switches the editor language to C++', async ({ page }) => {
+  await page.getByRole('button', { name: 'Explore C++ tree example' }).click();
+  await expect(page.locator('.recording-name')).toContainText('cpp_04_binary_tree_insert');
+  await expect(page.getByLabel('Language')).toHaveValue('cpp');
+  await expect(page.getByLabel('C++ source code')).toHaveValue(/struct|insert/);
+});
+test('the long hints under Run are behind ⓘ, and the header has no milestone label', async ({ page }) => {
+  await expect(page.getByText('press Esc then Tab to leave it')).toHaveCount(0);
+  await page.getByRole('button', { name: 'About the editor' }).click();
+  await expect(page.getByRole('note')).toContainText('press Esc then Tab');
+  await expect(page.locator('.eyebrow')).toHaveText('CODE VISUALIZER');
+});

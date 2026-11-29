@@ -327,3 +327,34 @@ main[data-detail=simple] .frame-line { display:none; }
 .predict-result.right { color:var(--accent); }
 .predict-result.wrong { color:var(--warn); }
 .predict-result button { min-height:32px; padding:4px 12px; }
+/* UI step 1: keyboard shortcuts. */
+.link-button { min-height:0; padding:0 2px; border:0; background:none; color:var(--accent); text-decoration:underline; font-size:inherit; cursor:pointer; }
+.shortcuts { border:1px solid var(--line); border-radius:8px; background:var(--raised); padding:10px 14px; margin:4px 0 8px; font-size:13px; }
+.shortcuts dl { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:4px 18px; margin:0 0 6px; }
+.shortcuts dl div { display:flex; gap:10px; align-items:baseline; }
+.shortcuts dt { flex:none; min-width:110px; }
+.shortcuts dd { margin:0; color:var(--muted); }
+kbd { font:12px ui-monospace, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:1px 5px; background:var(--panel); }
+/* UI step 2: ⓘ explanations, hidden until asked for. */
+.info { position:relative; display:inline-block; vertical-align:middle; }
+.info-button { min-height:0; width:18px; height:18px; padding:0; border-radius:50%; font:italic 600 11px Georgia, serif; line-height:16px; text-align:center; color:var(--muted); background:transparent; border:1px solid var(--line); }
+.info-button[aria-expanded=true], .info-button:hover { color:var(--accent); border-color:var(--accent); }
+.info-pop { position:absolute; z-index:30; left:0; top:24px; width:min(320px, 80vw); padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--raised); color:var(--ink); font:400 12.5px/1.5 system-ui, sans-serif; text-transform:none; letter-spacing:0; box-shadow:0 6px 24px rgb(0 0 0 / .3); white-space:normal; }
+h2 .info { margin-left:6px; }
+/* UI step 3: example cards on the first screen. */
+.example-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; margin:18px auto 10px; max-width:980px; text-align:left; }
+.example-card { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:14px 16px; min-height:96px; border-radius:10px; background:var(--panel); }
+.example-card b { font-size:15px; color:var(--ink); }
+.example-card span:last-child { color:var(--muted); font-size:13px; line-height:1.45; }
+.example-card:hover:not(:disabled) { border-color:var(--accent); transform:translateY(-1px); }
+.card-lang { font:600 10px ui-monospace, monospace; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+@media(prefers-reduced-motion:reduce) { .example-card:hover:not(:disabled) { transform:none; } }
+.welcome { max-width:1000px; padding:48px 20px; }
+.welcome > p { max-width:600px; margin-left:auto; margin-right:auto; }
+.example-card, .example-card span { text-align:left; }
+.example-cards { grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); }
+.code-line.linked { background:color-mix(in srgb, var(--warn) 16%, var(--panel)); box-shadow:inset 3px 0 0 var(--warn); }
+/* UI step 5: the previous value, crossed out, for one step. */
+.old-val, .cell-old { text-decoration:line-through; fill:var(--muted); opacity:.85; }
+.cell-old { font:10px ui-monospace, monospace; }
+.old-val { font-size:11px; }
