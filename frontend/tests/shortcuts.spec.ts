@@ -30,9 +30,9 @@ test('Shift+Up steps out; Space plays and pauses', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowUp');
   await expect(page.locator('.frame-box')).toHaveCount(2);
   await page.keyboard.press(' ');
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await page.keyboard.press(' ');
-  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 test('typing in the watch box does not move the replay', async ({ page }) => {
   await page.getByLabel('Example trace').selectOption('03_recursion');
