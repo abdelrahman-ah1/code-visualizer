@@ -2,16 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CodeEditor } from './CodeEditor';
 import { Info } from './Info';
 
-// M4: paste code, run it through the LOCAL backend, get a trace back. The backend is
+// M4: paste code, run it through the backend, get a trace back. Locally the backend is
 // http://127.0.0.1:8000, reached through the dev server's /api proxy (see vite.config.ts), so
-// the browser only ever talks to its own origin.
+// the browser only ever talks to its own origin. A public deployment serves /api from the same origin and asks
+// for an invite code first (signed-in session cookie, sent automatically on same-origin requests).
 export const MAX_SOURCE_BYTES = 65536;
 export type Language = 'python' | 'cpp';
 export const LANGUAGE_NAMES: Record<Language, string> = { python: 'Python', cpp: 'C++' };
 export interface ExampleProgram { id: string; title: string; source: string; stdin: string; language?: Language }
 export interface RunInfo { bytes: number; serverMs: number | null; roundTripMs: number }
 type Cpp = { available: boolean; gpp: boolean; gdb: boolean; unsupported_platform?: boolean } | null;
-type Backend = { state: 'checking' } | { state: 'online'; python: string; cpp: Cpp } | { state: 'offline' };
+type Backend = { state: 'checking' } | { state: 'online'; python: string; cpp: Cpp; isPublic?: boolean } | { state: 'signin'; python: string; cpp: Cpp } | { state: 'offline' };
+async function errorText(response: Response, fallback: string): Promise<string> {
+  try { return (await response.json()).error.message || fallback; } catch { return fallback; }
+}
 const EVENT_CHOICES = [500, 1000, 2000], TIMEOUT_CHOICES = [2, 5, 10]; // C++ needs about 0.5 s of compile and start-up time on top of the program itself
 
 // "capture;dur=267.9, encode;dur=54.8" -> 267.9 + 54.8
@@ -30,6 +34,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   const [running, setRunning] = useState(false), [message, setMessage] = useState(''), [info, setInfo] = useState<RunInfo | null>(null);
   const controller = useRef<AbortController | null>(null), runId = useRef(0);
 
+  const [invite, setInvite] = useState(''), [inviteMessage, setInviteMessage] = useState(''), [signingIn, setSigningIn] = useState(false);
   const check = useCallback(async () => {
     setBackend({ state: 'checking' });
     try {
@@ -38,9 +43,27 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
       const body = await health.json(), python = String(body.python ?? ''), cpp: Cpp = body.cpp && typeof body.cpp === 'object' ? body.cpp : null;
       const list = await fetch('/api/examples', { signal: AbortSignal.timeout(3000) });
       if (list.ok) setExamples((await list.json()).examples as ExampleProgram[]);
-      setBackend({ state: 'online', python, cpp });
+      if (body.public === true) {
+        const me = await fetch('/api/auth/me', { signal: AbortSignal.timeout(3000) });
+        if (me.status === 401) { setBackend({ state: 'signin', python, cpp }); return; }
+        if (!me.ok) throw new Error('me');
+      }
+      setBackend({ state: 'online', python, cpp, isPublic: body.public === true });
     } catch { setBackend({ state: 'offline' }); }
   }, []);
+  async function signIn() {
+    if (signingIn || !invite.trim()) return;
+    setSigningIn(true); setInviteMessage('');
+    try {
+      const r = await fetch('/api/auth/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: invite.trim() }) });
+      if (!r.ok) { setInviteMessage(await errorText(r, `The server answered ${r.status}.`)); return; }
+      setInvite(''); await check();
+    } catch { setInviteMessage('Could not reach the server. Try again.'); } finally { setSigningIn(false); }
+  }
+  async function signOut() {
+    try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); } catch { /* signed out locally anyway */ }
+    await check();
+  }
   useEffect(() => { void check(); return () => controller.current?.abort(); }, [check]);
 
   const shown = examples.filter((x) => (x.language ?? 'python') === language);
@@ -58,11 +81,13 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
       if (!response.ok) {
         let why = `The backend answered ${response.status}.`;
         try { why = JSON.parse(text).error.message; } catch { /* not our JSON error: keep the generic text */ }
-        setMessage(response.status === 429 ? `${why}` : why);
+        if (response.status === 401 && backend.state === 'online' && backend.isPublic) { setBackend({ state: 'signin', python: backend.python, cpp: backend.cpp }); }
+        const retry = Number(response.headers.get('retry-after'));
+        setMessage(response.status === 429 && retry > 0 && !/\d+ s\b/.test(why) ? `${why} You can try again in about ${retry} s.` : why);
         return;
       }
       const next = { bytes: text.length, serverMs: serverTime(response.headers.get('server-timing')), roundTripMs: performance.now() - started };
-      setInfo(next); setBackend((b) => (b.state === 'online' ? b : { state: 'online', python: '', cpp: null }));
+      setInfo(next); setBackend((b) => (b.state === 'online' ? b : { state: 'online', python: '', cpp: null, isPublic: b.state === 'signin' }));
       onResult(text, next);
     } catch (e) {
       if (id !== runId.current || (e instanceof DOMException && e.name === 'AbortError')) return;
@@ -72,8 +97,17 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   }
   function cancel() { runId.current++; controller.current?.abort(); setRunning(false); setMessage('Stopped waiting. The backend run itself ends at its time limit.'); }
 
-  return <section className={`panel run-panel${collapsed ? ' collapsed' : ''}`} aria-label="Run your code"><div className="run-head"><h2>Write code <small>{LANGUAGE_NAMES[language]} · runs on this computer</small></h2>
-    <span className={`backend-badge ${backend.state}`} role="status" data-testid="backend-state">{backend.state === 'online' ? `Backend online${backend.python ? ` · Python ${backend.python}` : ''}` : backend.state === 'checking' ? 'Checking backend...' : 'Backend offline'}</span></div>
+  const isPublic = backend.state === 'signin' || (backend.state === 'online' && !!backend.isPublic);
+  const badge = backend.state === 'online' ? `Backend online${backend.python ? ` · Python ${backend.python}` : ''}` : backend.state === 'signin' ? 'Sign in to run code' : backend.state === 'checking' ? 'Checking backend...' : 'Backend offline';
+  return <section className={`panel run-panel${collapsed ? ' collapsed' : ''}`} aria-label="Run your code"><div className="run-head"><h2>Write code <small>{LANGUAGE_NAMES[language]} · {isPublic ? 'runs in a sandbox on the server' : 'runs on this computer'}</small></h2>
+    <span className={`backend-badge ${backend.state === 'signin' ? 'checking' : backend.state}`} role="status" data-testid="backend-state">{badge}</span>
+    {backend.state === 'online' && backend.isPublic && <button type="button" className="sign-out" onClick={() => void signOut()}>Sign out</button>}</div>
+    {backend.state === 'signin' && <form className="invite-form" data-testid="invite-form" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
+      <label className="example-label">Invite code<input aria-label="Invite code" value={invite} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => setInvite(e.target.value)}/></label>
+      <button type="submit" className="primary" disabled={signingIn || !invite.trim()}>{signingIn ? 'Signing in...' : 'Sign in'}</button>
+      <span className="hint">Running code needs an invite for now. Opening saved recordings works without one.</span>
+      {inviteMessage && <p className="error" role="alert" data-testid="invite-error">{inviteMessage}</p>}
+    </form>}
     <div className="run-bar">
       <label className="example-label">Language<select aria-label="Language" value={language} onChange={(e) => { onLanguage(e.target.value as Language); setMessage(''); }}><option value="python">Python</option><option value="cpp">C++</option></select></label>
       <label className="example-label">Example program<select aria-label="Example program" value="" disabled={!shown.length} onChange={(e) => { const x = shown.find((p) => p.id === e.target.value); if (x) { onSource(x.source); onStdin(x.stdin); setMessage(''); } }}><option value="">{shown.length ? 'Choose example...' : 'Needs backend'}</option>{shown.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
@@ -82,7 +116,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     </div>
     {!collapsed && <CodeEditor value={source} onChange={onSource} onRun={() => void run()} label={`${LANGUAGE_NAMES[language]} source code`}/>}
     {!collapsed && <details className="stdin"><summary>Program input (stdin){stdin ? ' · set' : ''}</summary><textarea aria-label="Program input" value={stdin} maxLength={8192} rows={2} onChange={(e) => onStdin(e.target.value)} spellCheck={false}/></details>}
-    <div className="run-actions">{running ? <button type="button" onClick={cancel}>Cancel</button> : <button type="button" className="primary" onClick={() => void run()} disabled={tooBig || !source.trim() || cppMissing}>Run and record</button>}
+    <div className="run-actions">{running ? <button type="button" onClick={cancel}>Cancel</button> : <button type="button" className="primary" onClick={() => void run()} disabled={tooBig || !source.trim() || cppMissing || backend.state === 'signin'}>Run and record</button>}
       {onToggleCollapsed && <button type="button" className="edit-toggle" aria-expanded={!collapsed} onClick={onToggleCollapsed}>{collapsed ? 'Edit code' : 'Hide editor'}</button>}
       <span className="hint">{running ? 'Tracing...' : <>Ctrl+Enter runs. <Info label="About the editor">In the editor, Tab indents; press Esc then Tab to leave it.</Info></>}</span>
       <span className={`hint ${tooBig ? 'warning' : ''}`}>{size.toLocaleString()} / {MAX_SOURCE_BYTES.toLocaleString()} bytes</span></div>
@@ -92,6 +126,8 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     {message && <div className="error" role="alert" data-testid="run-error"><b>Run failed</b><p>{message}</p></div>}
     {info && !message && <p className="hint" data-testid="run-info">Recorded {(info.bytes / 1e6).toFixed(2)} MB in {Math.round(info.roundTripMs)} ms{info.serverMs !== null ? `, of which ${Math.round(info.serverMs)} ms on the backend` : ''}.</p>}
     {backend.state === 'offline' && <div className="offline-help" data-testid="offline-help"><b>Backend not running.</b> Opening saved recordings below still works. To run code, open a second terminal in the repository folder:<pre>{`pip install -r backend/requirements.txt\npython -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`}</pre><button type="button" onClick={() => void check()}>Check again</button></div>}
-    <p className="hint">Run only programs you trust. <Info label="Why only trusted programs">They run as you, can read your files and use the network, and the backend is not a sandbox. Nothing is sent anywhere except to the backend on this computer.</Info></p>
+    {isPublic
+      ? <p className="hint">Programs run in an isolated sandbox on the server, with no network and no access to other files. <Info label="About running on the server">Your code is sent to this server, run once (C++: twice, the second time for the memory check) and the recording is sent back. The server logs that a run happened, its language, result and duration, but not your code.</Info></p>
+      : <p className="hint">Run only programs you trust. <Info label="Why only trusted programs">On Linux with bubblewrap the backend runs them in a sandbox; otherwise they run as you and can read your files and use the network. Nothing is sent anywhere except to the backend on this computer.</Info></p>}
   </section>;
 }

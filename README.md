@@ -4,7 +4,7 @@ An interactive web app that records the execution of unmodified **Python** or **
 
 Status: Milestones 1 to 6 are done. See `plan.md` for the roadmap.
 
-> **Local use only, trusted programs only.** On Linux with `bubblewrap` installed, traced programs run in a sandbox (no network, no access to your files, see `backend/README.md`); without it they run as your OS user and can read files and use the network. The server is not ready to be exposed publicly yet (no accounts or rate limits), so do not run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
+> **Local use only, trusted programs only.** On Linux with `bubblewrap` installed, traced programs run in a sandbox (no network, no access to your files, see `backend/README.md`); without it they run as your OS user and can read files and use the network. An invite-only public mode with accounts and rate limits exists (`CODEVIZ_PUBLIC=1`, see `backend/README.md`), but deployment packaging (HTTPS, containers) is still to come, so do not expose the backend directly or run other people's code on your own computer. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
 
 ## How it works
 

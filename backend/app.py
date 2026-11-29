@@ -41,6 +41,8 @@ if str(ROOT) not in sys.path:
 from trace_capture import capture  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, find_tools, tool_version  # noqa: E402
 import sandbox  # noqa: E402
+from backend import auth  # noqa: E402
+from backend.db import Store  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -61,6 +63,22 @@ MAX_QUEUE = int(os.environ.get("CODEVIZ_MAX_QUEUE", "8"))
 MIN_FREE_BYTES = int(os.environ.get("CODEVIZ_MIN_FREE_MB", "512")) * 1024 * 1024
 # CODEVIZ_PUBLIC=1 marks a deployment reachable by other people. It refuses to start unless user code is sandboxed.
 PUBLIC = os.environ.get("CODEVIZ_PUBLIC") == "1"
+# The one address people use, e.g. https://codeviz.example.org. Required in public mode: only this Host is answered
+# and every POST must carry this Origin.
+PUBLIC_ORIGIN = os.environ.get("CODEVIZ_PUBLIC_ORIGIN", "").rstrip("/")
+# Behind a reverse proxy (Caddy, nginx) the client address is the last X-Forwarded-For entry the proxy added.
+# Only trust it when the proxy is the sole way in.
+TRUST_PROXY = os.environ.get("CODEVIZ_TRUST_PROXY") == "1"
+DB_PATH = os.environ.get("CODEVIZ_DB") or str(ROOT / "data" / "codeviz.db")
+RUNS_PER_MINUTE = int(os.environ.get("CODEVIZ_RUNS_PER_MINUTE", "20"))        # per signed-in user
+IP_RUNS_PER_MINUTE = int(os.environ.get("CODEVIZ_IP_RUNS_PER_MINUTE", "60"))  # per client address (a classroom shares one)
+RUNS_PER_DAY = int(os.environ.get("CODEVIZ_RUNS_PER_DAY", "500"))             # per user, rolling 24 hours
+INVITE_TRIES_PER_MINUTE = int(os.environ.get("CODEVIZ_INVITE_TRIES_PER_MINUTE", "10"))   # per address: no guessing codes
+user_runs = auth.RateLimiter(RUNS_PER_MINUTE, 60)
+ip_runs = auth.RateLimiter(IP_RUNS_PER_MINUTE, 60)
+invite_tries = auth.RateLimiter(INVITE_TRIES_PER_MINUTE, 60)
+store = None    # backend.db.Store, set at startup in public mode
+signer = None   # backend.auth.Signer, set at startup in public mode
 BASELINE_PYTHON = (3, 12)   # traces (line numbers, steps) differ between Python versions
 
 
@@ -228,6 +246,9 @@ def self_check():
     """Log what this server will run with, and warn about setups known to change recordings.
     Raises RuntimeError (the server does not start) when a public deployment would run code unsandboxed."""
     box = sandbox.status()
+    if PUBLIC and not urlsplit(PUBLIC_ORIGIN).hostname:
+        raise RuntimeError("CODEVIZ_PUBLIC=1 needs CODEVIZ_PUBLIC_ORIGIN, the address people use "
+                           "(for example https://codeviz.example.org). Refusing to start.")
     if PUBLIC and not box["active"]:
         raise RuntimeError("CODEVIZ_PUBLIC=1 needs the sandbox: install bubblewrap (bwrap), make sure unprivileged user "
                            "namespaces are allowed, and do not set CODEVIZ_SANDBOX=off. Refusing to start.")
@@ -255,6 +276,13 @@ async def lifespan(_app):
         log.addHandler(handler)
         log.setLevel(logging.INFO)
     self_check()
+    if PUBLIC:
+        global store, signer
+        signer = auth.Signer(os.environ.get("CODEVIZ_SECRET_KEY", ""))   # raises (no start) without a strong key
+        store = Store(DB_PATH)
+        _app.state.token = None   # public mode signs people in with invite sessions, not the local token file
+        yield
+        return
     token, fd = acquire_token_file(token_path())
     _app.state.token = token
     try:
@@ -288,8 +316,18 @@ def request_id_of(request):
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    """Reject requests that did not come from a local page. This is CSRF / DNS-rebinding defence."""
+    """Reject requests that did not come from a local page. This is CSRF / DNS-rebinding defence.
+    In public mode: only the public Host, only the public Origin, and a POST must say where it comes from."""
     host = urlsplit("//" + (request.headers.get("host") or "")).hostname  # drops the port, handles [::1]
+    if PUBLIC:
+        probe = request.method == "GET" and request.url.path in ("/api/health", "/api/ready") and host in LOCAL_HOSTS
+        if host != urlsplit(PUBLIC_ORIGIN).hostname and not probe:   # probe: the container's own health check
+            return fail(403, "bad_host", "Unknown host.")
+        origin = request.headers.get("origin")
+        if (origin is not None or request.method == "POST") and origin != PUBLIC_ORIGIN:
+            return fail(403, "bad_origin", "This page is not allowed to call the server.")
+        request.state.user = signed_in_user(request)
+        return await checked_body(request, call_next)
     if host not in LOCAL_HOSTS:
         return fail(403, "bad_host", "This server only answers requests addressed to localhost.")
     origin = request.headers.get("origin")
@@ -300,6 +338,10 @@ async def guard(request: Request, call_next):
             (request.headers.get(TOKEN_HEADER) or "").encode(), token.encode()):
         return fail(401, "bad_token", "Missing or wrong session token. Use the page served by npm run dev "
                                       "(or npm run preview) from this repository, and restart both after restarting the backend.")
+    return await checked_body(request, call_next)
+
+
+async def checked_body(request, call_next):
     if request.method == "POST":
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             return fail(415, "bad_content_type", "Send application/json.")
@@ -307,6 +349,25 @@ async def guard(request: Request, call_next):
         if length is None or not length.isdigit() or int(length) > MAX_BODY_BYTES:
             return fail(413, "too_large", "Request body is missing a length or is too large.")
     return await call_next(request)
+
+
+def signed_in_user(request):
+    """The enabled user named by a valid session cookie, else None."""
+    uid = signer.verify(request.cookies.get(auth.COOKIE)) if signer else None
+    user = store.get_user(uid) if uid is not None and store else None
+    return user if user and not user["disabled"] else None
+
+
+def client_address(request):
+    if TRUST_PROXY:
+        forwarded = [part.strip() for part in (request.headers.get("x-forwarded-for") or "").split(",") if part.strip()]
+        if forwarded:
+            return forwarded[-1]
+    return request.client.host if request.client else "unknown"
+
+
+def public_user(user):
+    return {"id": user["id"], "label": user["label"]}
 
 
 @app.middleware("http")
@@ -337,6 +398,63 @@ async def unexpected_error(request: Request, exc: Exception):
                 headers={"X-Request-Id": rid} if rid else None)
 
 
+class InviteRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=200)
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    """Who is signed in. Local mode has no accounts: {"mode": "local"}. Public mode: the user, or 401 signed_out."""
+    if not PUBLIC:
+        return {"mode": "local"}
+    user = request.state.user
+    if user is None:
+        return fail(401, "signed_out", "Sign in with your invite code to run programs.", request_id_of(request))
+    return {"mode": "invite", "user": public_user(user)}
+
+
+@app.post("/api/auth/invite")
+def redeem_invite(body: InviteRequest, request: Request):
+    """Turn an invite code into a session (a signed, HttpOnly cookie). Each successful use takes one seat."""
+    rid = request_id_of(request)
+    if not PUBLIC:
+        return fail(404, "not_public", "This server has no accounts.", rid)
+    wait = invite_tries.hit(client_address(request))
+    if wait:
+        return fail(429, "rate_limited", "Too many invite attempts. Wait a minute and try again.", rid,
+                    headers={"Retry-After": str(wait)})
+    uid = store.redeem(body.code)
+    if uid is None:
+        log.warning(json.dumps({"event": "invite_rejected", "request_id": rid}))
+        return fail(403, "bad_invite", "That invite code is not valid, has expired or has no seats left.", rid)
+    log.info(json.dumps({"event": "signed_up", "request_id": rid, "user": uid}))
+    response = JSONResponse({"mode": "invite", "user": public_user(store.get_user(uid))})
+    response.set_cookie(auth.COOKIE, signer.sign(uid), max_age=auth.MAX_AGE, httponly=True, samesite="lax",
+                        secure=PUBLIC_ORIGIN.startswith("https://"), path="/")
+    return response
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request):
+    if not PUBLIC:
+        return fail(404, "not_public", "This server has no accounts.", request_id_of(request))
+    response = JSONResponse({"mode": "invite", "user": None})
+    response.delete_cookie(auth.COOKIE, path="/", httponly=True, samesite="lax", secure=PUBLIC_ORIGIN.startswith("https://"))
+    return response
+
+
+def over_limit(request, user, rid):
+    """A 429 response when this public request is over a rate limit or the daily quota, else None."""
+    for limiter, key, what in ((user_runs, user["id"], "runs per minute"), (ip_runs, client_address(request), "runs per minute from your network")):
+        wait = limiter.hit(key)
+        if wait:
+            return fail(429, "rate_limited", f"Too many {what}. Try again in {wait} s.", rid, headers={"Retry-After": str(wait)})
+    if store.runs_since(user["id"], time.time() - 86400) >= RUNS_PER_DAY:
+        return fail(429, "quota", f"You have used today's {RUNS_PER_DAY} runs. Try again tomorrow.", rid,
+                    headers={"Retry-After": "3600"})
+    return None
+
+
 class TraceRequest(BaseModel):
     # Bounds mirror trace_capture.capture(); it re-validates them, this gives early clear errors.
     source: str = Field(max_length=65536)
@@ -360,7 +478,7 @@ def cpp_status():
 def health():
     """Liveness: the process answers. Cheap; use /api/ready to decide whether to send it work."""
     return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
-            "sandbox": sandbox.status()}
+            "sandbox": sandbox.status(), "public": PUBLIC}
 
 
 def temp_writable():
@@ -415,10 +533,21 @@ def trace(req: TraceRequest, request: Request):
     HTTP errors are reserved for requests that never reached the tracer.
     """
     rid = request_id_of(request)
+    user = getattr(request.state, "user", None) if PUBLIC else None
+    if PUBLIC:
+        if user is None:
+            return fail(401, "signed_out", "Sign in with your invite code to run programs.", rid)
+        refused = over_limit(request, user, rid)
+        if refused is not None:
+            log.warning(json.dumps({"event": "refused", "request_id": rid, "reason": "rate_limited", "user": user["id"]}))
+            return refused
     key = cache.key(req) if cache.cacheable_source(req.source) else None
     body = cache.get(key) if key else None
     if body is not None:
-        log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "cache": "hit", "bytes": len(body)}))
+        log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "cache": "hit", "bytes": len(body),
+                             "user": user["id"] if user else None}))
+        if user:
+            store.record_run(user["id"], req.language, "cached", 0.0)
         return Response(body, media_type="application/json", headers={"Cache-Control": "no-store", "X-Codeviz-Cache": "hit"})
     if free_disk_bytes() < MIN_FREE_BYTES:
         log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "low_disk"}))
@@ -455,9 +584,12 @@ def trace(req: TraceRequest, request: Request):
     if stored:
         cache.put(key, body)
     capture_ms, encode_ms = (captured - started) * 1000, (encoded - captured) * 1000
+    if user:
+        store.record_run(user["id"], req.language, final.get("status"), round(capture_ms, 1))
     log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "status": final.get("status"),
                          "limit": (final.get("limit_hit") or {}).get("kind"), "capture_ms": round(capture_ms, 1),
-                         "encode_ms": round(encode_ms, 1), "bytes": len(body), "cache": "stored" if stored else "miss"}))
+                         "encode_ms": round(encode_ms, 1), "bytes": len(body), "cache": "stored" if stored else "miss",
+                         "user": user["id"] if user else None}))
     timing = f"capture;dur={capture_ms:.1f}, encode;dur={encode_ms:.1f}"
     return Response(body, media_type="application/json",
                     headers={"Server-Timing": timing, "Cache-Control": "no-store", "X-Codeviz-Cache": "miss"})

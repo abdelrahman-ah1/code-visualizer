@@ -360,3 +360,8 @@ h2 .info { margin-left:6px; }
 .old-val, .cell-old { text-decoration:line-through; fill:var(--muted); opacity:.85; }
 .cell-old { font:10px ui-monospace, monospace; }
 .old-val { font-size:11px; }
+/* Public deployment: invite sign-in and sign-out */
+.invite-form { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:8px; }
+.invite-form input { font-size:13px; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:10px 12px; min-height:44px; min-width:16ch; max-width:100%; box-sizing:border-box; }
+.invite-form .error { flex-basis:100%; margin:0; }
+.sign-out { font-size:12px; padding:3px 10px; }

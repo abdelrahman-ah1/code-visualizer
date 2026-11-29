@@ -4,6 +4,36 @@ A small FastAPI server that runs the existing tracer once and returns the trace 
 
 **Local use only, trusted programs only.** The server binds to `127.0.0.1` and refuses any request whose Host or Origin is not local. On Linux with bubblewrap it sandboxes the programs it runs (see **Sandbox** below); without it, traced code runs as your user and can read files and use the network. Never expose it publicly, never bind it to `0.0.0.0`, never run other people's code: accounts and rate limits do not exist yet.
 
+## Public mode (invite only)
+
+`CODEVIZ_PUBLIC=1` turns the local backend into one other people can use, behind HTTPS and a reverse proxy. Local use is unchanged when it is not set.
+
+| Variable | Meaning |
+|---|---|
+| `CODEVIZ_PUBLIC=1` | Public mode. The server refuses to start without the sandbox, an origin or a secret key |
+| `CODEVIZ_PUBLIC_ORIGIN` | The one address people use, e.g. `https://codeviz.example.org`. Only its Host is answered (plus `GET /api/health` and `/api/ready` on localhost, for container health checks), and every POST must carry it as `Origin` |
+| `CODEVIZ_SECRET_KEY` | At least 32 characters; signs session cookies. Changing it signs everyone out. `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `CODEVIZ_DB` | SQLite file for invites, users and the run log (default `data/codeviz.db`, ignored by git) |
+| `CODEVIZ_TRUST_PROXY=1` | Take the client address from the last `X-Forwarded-For` entry; set only when the proxy is the sole way in |
+| `CODEVIZ_RUNS_PER_MINUTE` / `CODEVIZ_IP_RUNS_PER_MINUTE` / `CODEVIZ_RUNS_PER_DAY` | Limits per user (20/min), per client address (60/min) and per user per rolling day (500) |
+| `CODEVIZ_INVITE_TRIES_PER_MINUTE` | Invite attempts per address (10), so codes cannot be guessed |
+
+**Signing in.** `POST /api/auth/invite {"code"}` uses one seat of an invite, creates a user and sets `codeviz_session`: a signed, HttpOnly, SameSite=Lax cookie (Secure on https) valid for 30 days. `GET /api/auth/me` answers `{"mode": "invite", "user"}` or 401 `signed_out` (`{"mode": "local"}` in local mode); `POST /api/auth/logout` clears the cookie. `POST /api/trace` needs a signed-in, enabled user; disabling a user signs them out at once. CSRF protection comes from SameSite cookies, JSON-only POSTs and the required Origin, with no CORS. New error codes: 401 `signed_out`, 403 `bad_invite`, 429 `rate_limited` and `quota` (all with `Retry-After`).
+
+**Run log.** Each run is logged with user, time, language, status and duration. Program source is never stored.
+
+**Admin.** Run these on the server with the same `CODEVIZ_DB`:
+
+```sh
+python -m backend.admin invite create --uses 30 --label "CS101 group A" --days 14   # prints the code once
+python -m backend.admin invite list
+python -m backend.admin invite revoke 3
+python -m backend.admin user list
+python -m backend.admin user disable 12
+```
+
+The page asks for the invite code when `/api/health` says `"public": true` and the visitor is not signed in; saved recordings still open without one. Rate limits are kept in memory, per server process (the multi-server setup in the deployment plan moves them to Redis).
+
 ## Sandbox
 
 On Linux, every process that runs user code (the Python worker, g++, gdb with the traced program, the sanitizer run, even `gdb --version`) is started inside [bubblewrap](https://github.com/containers/bubblewrap) by `sandbox.py`. Inside, a program sees the system's `/usr` read-only, its own work folder read-write, the one tracer script it runs read-only, and a private `/proc`, `/dev` and 16 MiB `/tmp`. It has no network, cannot see other processes, has no capabilities and runs as uid 65534. It cannot see `/home`, `/root`, the repository or the session token, and the sandbox's own root is read-only. The launchers' CPU, memory and file-size limits still apply, and on timeout everything inside is killed. Cost: about 15 ms per Python run.
