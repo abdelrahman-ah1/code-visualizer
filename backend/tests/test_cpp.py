@@ -786,6 +786,11 @@ class BrokenTracer(unittest.TestCase):
         r = self.run_with('sleep 30', timeout=1.0)
         self.assertEqual(r["status"], "timeout")
         self.assertLess(time.time() - t0, 6)
+        # Nothing was recorded, so the message must not guess at an endless loop (gdb may simply be slow to start).
+        [message] = [d["message"] for d in r["diagnostics"] if d["kind"] == "timeout"]
+        self.assertIn("before the first step was recorded", message)
+        self.assertIn("capture is incomplete", message)
+        self.assertNotIn("endless loop", message)
 
     @unittest.skipUnless(cpp_trace.find_tools()[1], "g++ is required")
     def test_tracer_floods_stdout(self):

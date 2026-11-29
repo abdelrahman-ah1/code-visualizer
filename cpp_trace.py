@@ -552,7 +552,11 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
                               if stuck_line else
                               ("Recording stopped at its %.1f second time limit after %d steps, so the capture is incomplete. The steps shown are a valid beginning of the run. Raise the Time limit to record further; this alone does not show whether the program would finish." % (timeout, len(events)))
                               if events else
-                              "The program ran longer than %.1f seconds. Recording stopped; this can mean an endless loop." % timeout))
+                              # Nothing recorded at all: on a slow or busy machine starting gdb alone can use up a short limit,
+                              # so do not suggest an endless loop that the recording gives no evidence of.
+                              ("Recording stopped at its %.1f second time limit before the first step was recorded, so the capture is incomplete. "
+                               "Starting the debugger can take that long on a slow or busy machine. Raise the Time limit to record the run; "
+                               "this alone does not show whether the program would finish." % timeout)))
         if check.get("timed_out"):
             diags.append(diag("sanitizer", "info", "check-timeout", None, "The separate memory-check run timed out, so it may have missed later problems."))
         diags = merge_runtime(diags)
