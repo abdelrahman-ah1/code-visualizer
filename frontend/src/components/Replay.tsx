@@ -11,7 +11,8 @@ import { ValueView } from './ValueView';
 import { Watch } from './Watch';
 import { Diagnostics } from './Diagnostics';
 import { WhatChanged } from './WhatChanged';
-import { Predict } from './Predict';
+import { Predict, initialPredict } from './Predict';
+import type { PredictState } from './Predict';
 import { Info } from './Info';
 import { describeStep } from '../changes';
 import { SHORTCUTS, shortcutFor } from '../shortcuts';
@@ -32,6 +33,10 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const lines = useMemo(() => trace.source.split('\n'), [trace.source]);
   const [tab, setTab] = useState<TabId | 'closed' | null>(null);
   useEffect(() => setTab(null), [trace]);
+  // Predict's score and answer live here, not in Predict, so closing the details panel does not reset them.
+  const [predict, setPredict] = useState<PredictState>(initialPredict);
+  useEffect(() => setPredict(initialPredict), [trace]);
+  useEffect(() => setPredict((s) => (s.picked && s.picked.step !== p.index ? { ...s, picked: null } : s)), [p.index]);
   const found = (trace.diagnostics ?? []).filter((d) => d.severity === 'error').length;
   // Findings opens by itself when the recording has problems; otherwise Heap is open by default.
   const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
@@ -64,7 +69,8 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>{found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}<b>Recorded run: {trace.status}</b><span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}{found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span><Info label="About replay" testId="info-replay">Replay reads saved states only. It does not run code or undo the original program's side effects. A complete capture does not guarantee a complete heap.</Info><small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
     <div className="sticky-bar">
       <Controls playback={p} count={trace.events.length} stops={stops} events={trace.events}/>
-      <p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}` : <>Click a line number to set a breakpoint. <Info label="About breakpoints">Breakpoints stop at recorded steps. They do not re-run the program.</Info></>} <button type="button" className="link-button" data-testid="shortcuts-button" aria-expanded={help} onClick={() => setHelp(!help)}>Keyboard shortcuts (?)</button></p>
+      {/* The shortcuts button sits beside the note, not in it: Simple view hides the note but keeps the button. */}
+      <div className="note-row"><p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}` : <>Click a line number to set a breakpoint. <Info label="About breakpoints">Breakpoints stop at recorded steps. They do not re-run the program.</Info></>}</p> <button type="button" className="link-button" data-testid="shortcuts-button" aria-expanded={help} onClick={() => setHelp(!help)}>Keyboard shortcuts (?)</button></div>
       {help && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts" data-testid="shortcuts"><dl>{SHORTCUTS.map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.action}</dd></div>)}</dl><button type="button" className="link-button" onClick={() => setHelp(false)}>Close (Esc)</button></div>}
       <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>{p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}{event.exception_type && <span className="warning">{event.exception_type}</span>}{event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}{event.truncated.length > 0 && <span className="warning">Snapshot omissions: {event.truncated.join(', ')}</span>}</> : <b>No snapshots captured. The run status and final output still apply.</b>}</div>
     </div>
@@ -88,7 +94,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
             {shown === 'stack' && event && <CallStack event={event}/>}
             {shown === 'watch' && event && <Watch trace={trace} index={p.index} watches={watches} onAdd={onAddWatch} onRemove={onRemoveWatch} onSeek={p.seek}/>}
             {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
-            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)}/></div>}
+            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)} state={predict} setState={setPredict}/></div>}
             {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics}/> : <p className="hint">No findings for this recording.</p>)}
           </div>}
         </section>

@@ -2,6 +2,23 @@
 
 A React + TypeScript interface for the existing `codeviz.trace/1.0` recordings. Replay reads saved state and never runs Python. From M4 it can also ask a local backend to record a program you paste. Opening saved recordings and exported sessions still needs no backend.
 
+## Visualization features (after M6)
+
+These sit on top of M4 below; the trace format is unchanged and everything is read from the saved snapshots.
+
+- **Just ran / runs next.** The source shows ▶ on the line about to run and a faint → on the line that just ran (`Source.tsx`).
+- **What this step did.** A plain-words list of the changes between the previous and the current snapshot (`changes.ts`, `WhatChanged.tsx`).
+- **Frames column with arrows.** The call stack is drawn inside the structure diagram: one box per frame, current frame at the bottom, variables as rows, references as arrows to the objects (`Frames.tsx`). Each arrow runs in its own lane above the target's name tag. The **Variables** button hides the column.
+- **Index markers.** Integer variables used to index an array in the source are drawn under the cell they point at; a value equal to the length is drawn "past the end" (`indexmarks.ts`).
+- **Fading ghosts** for objects that dropped out at this step, and **crossed-out old values** for variables and cells that just changed (one step only).
+- **Hover linking** between variable rows, objects and source lines (`Structures.tsx`).
+- **Step over / back over / step out** next to Next and Previous (`stepping.ts`), and **timeline marks** for calls, returns and exceptions under the slider (`timelinemarks.ts`).
+- **Simple view** (top-right button) hides IDs, frame line numbers and side notes, and names objects by their variables in "What this step did". The Keyboard shortcuts button stays visible in it. The choice is stored in the browser.
+- **Predict tab.** Off by default. When started, each step asks one question about the next snapshot; answering shows right or wrong, then **Show the step** moves on (`predict.ts`, `Predict.tsx`). The score lasts for the whole recording, also when the details panel is closed, and resets when another recording loads. Nothing is stored or sent.
+- **Keyboard shortcuts.** → / ← step, Shift + → / ← step over / back over, Shift + ↑ step out, Home / End, Space play/pause, **?** shows the list (`shortcuts.ts`). Keys are ignored while typing, on the slider and while panning the diagram or source.
+- **ⓘ notes** (`Info.tsx`) hold the longer explanations; click to open, Escape or a click elsewhere closes. Near the right edge of a phone they open leftwards so they stay on screen.
+- **Example cards** on the first screen open a recording instantly, no backend needed, and put its code in the editor.
+
 ## What is new in M4
 
 - **Write code.** A new panel at the top has a code editor (plain textarea with line numbers, no editor library), an example menu (the fixtures, the M3 programs and four new ones), optional program input, an event limit (500, 1000, 2000) and a time limit (2, 5, 10 seconds). **Run and record** (or Ctrl+Enter) sends the code to the local backend and replays the result. The status chip shows "Backend online" or "Backend offline".

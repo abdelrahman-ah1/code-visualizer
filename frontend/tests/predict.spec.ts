@@ -17,4 +17,21 @@ test('scalars: predicting x, a right answer and a wrong one, with a running scor
   await page.getByRole('group', { name: 'Answers' }).getByRole('button').first().click();
   await expect(page.getByTestId('predict-result')).toBeVisible();
   await expect(page.getByTestId('predict-score')).toContainText('of 2');
+  // Closing the details panel (click the open tab) and reopening it keeps predicting on, the score and the answer.
+  const score = await page.getByTestId('predict-score').textContent();
+  await page.getByRole('tab', { name: 'Predict' }).click();
+  await expect(page.getByTestId('predict')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Predict' }).click();
+  await expect(page.getByTestId('predict-score')).toHaveText(score!);
+  await expect(page.getByTestId('predict-result')).toBeVisible();
+  // Switching to another tab and back keeps it too.
+  await page.getByRole('tab', { name: 'Heap' }).click();
+  await page.getByRole('tab', { name: 'Predict' }).click();
+  await expect(page.getByTestId('predict-score')).toHaveText(score!);
+  // A new recording starts from zero, with predicting off again.
+  await page.getByLabel('Example trace').selectOption('02_loop');
+  await page.getByRole('tab', { name: 'Predict' }).click();
+  await expect(page.getByTestId('predict-score')).toHaveCount(0);
+  await page.getByTestId('predict-toggle').click();
+  await expect(page.getByTestId('predict-score')).toHaveText('Score: 0 of 0');
 });

@@ -41,8 +41,7 @@ test('Huffman example: default C++ limit completes; 2 s override gives neutral i
   await page.getByRole('button', { name: 'Run and record' }).click();
   await expect(page.locator('.run-status')).toContainText('timeout', { timeout: 30000 });
   expect(sent[1]).toBe(2);
-  // On a slow machine 0.3 s can end before gdb records the first step; then there is no step to jump to,
-  // and the message must still be the neutral one (checked below), not a guess at an endless loop.
+  // On a slow machine the 0.3 s cut can land before the first step; then there is no Last step to go to.
   const last = page.getByRole('button', { name: 'Last', exact: true });
   if (await last.isEnabled()) await last.click();
   const d = page.locator('.diagnostics');

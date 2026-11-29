@@ -22,6 +22,10 @@ test('simple view hides IDs and side notes, keeps the data, and is remembered', 
   await page.getByTestId('toggle-simple').click();
   await expect(page.locator('.node-id').first()).toBeHidden();
   await expect(page.getByTestId('breakpoint-note')).toBeHidden();
+  await expect(page.getByTestId('shortcuts-button')).toBeVisible();   // the note hides, the shortcuts button does not
+  await page.getByTestId('shortcuts-button').click();
+  await expect(page.getByTestId('shortcuts')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('.node-main').first()).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('toggle-simple')).toHaveText('Full detail');

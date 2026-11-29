@@ -9,6 +9,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shutil
 import stat
 import sys
 import tempfile
@@ -114,6 +115,17 @@ class Supported(unittest.TestCase):
         full = run("huffman_priority_queue", timeout=10.0, max_events=2000)
         self.assertEqual((full["status"], full["complete"]), ("ok", True))
         self.assertGreater(len(full["events"]), 200)
+
+    def test_timeout_before_first_step_is_not_called_an_endless_loop(self):
+        # 0.05 s is the smallest allowed limit; gdb normally cannot reach main() that fast.
+        r = run("huffman_priority_queue", timeout=0.05, max_events=2000)
+        self.assertEqual(r["status"], "timeout")
+        if r["events"]:
+            self.skipTest("this machine recorded %d steps within 0.05 s" % len(r["events"]))
+        msg = diag(r, "timeout")["message"]
+        self.assertIn("before the first step", msg)
+        self.assertIn("capture is incomplete", msg)
+        self.assertNotIn("endless loop", msg)
 
     def test_all_nodes_freed_at_end_means_no_leak_finding(self):
         r = cpp_trace.capture_cpp((ROOT / "backend" / "cpp_examples" / "01_linked_list_swap.cpp").read_text(encoding="utf-8"))
@@ -749,10 +761,15 @@ class RunIsolation(unittest.TestCase):
 class BrokenTracer(unittest.TestCase):
     """A fake gdb that misbehaves. The launcher must still return a clear, well-formed result."""
 
-    def fake_gdb(self, body):
+    def fake_gdb(self, body, version_body='echo "GNU gdb (fake) 1.0"; exit 0'):
         folder = tempfile.mkdtemp(prefix="fakegdb-")
+        self.addCleanup(shutil.rmtree, folder, True)
         path = Path(folder) / "gdb"
-        path.write_text("#!/bin/sh\n" + body + "\n")
+        # The launcher also runs `gdb --version`, before CODEVIZ_DIR exists. Answer that separately, and
+        # stop (`:?`) rather than let an empty CODEVIZ_DIR turn "$CODEVIZ_DIR/x" into a file at /.
+        path.write_text("#!/bin/sh\n"
+                        'if [ "$1" = "--version" ]; then ' + version_body + '; fi\n'
+                        ': "${CODEVIZ_DIR:?CODEVIZ_DIR is not set}"\n' + body + "\n")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
         return str(path)
 
@@ -801,11 +818,29 @@ class BrokenTracer(unittest.TestCase):
         self.assertLess(time.time() - t0, 8)
         json.dumps(r, allow_nan=False)
 
+    def test_version_check_cannot_flood_or_outlive_its_time(self):
+        # `gdb --version` runs whatever CODEVIZ_GDB names. A program that floods a file from a background
+        # child must be stopped as a group, and the file must stay under the file-size limit.
+        scratch = tempfile.mkdtemp(prefix="flood-")
+        self.addCleanup(shutil.rmtree, scratch, True)
+        out = Path(scratch) / "flood.txt"
+        gdb = self.fake_gdb("exit 0", version_body='(yes > "%s" &); sleep 30' % out)
+        t0 = time.time()
+        self.assertEqual(cpp_trace.tool_version(gdb, cpp_trace.child_env()), "unknown")
+        self.assertLess(time.time() - t0, 8)
+        size = out.stat().st_size if out.exists() else 0
+        time.sleep(0.5)                                         # nothing may still be writing
+        after = out.stat().st_size if out.exists() else 0
+        self.assertEqual(size, after)
+        self.assertLessEqual(after, cpp_trace.VERSION_FILE_BYTES)
+
     def test_version_check_cannot_leave_a_flooding_child_behind(self):
         # A tool that starts a background writer when asked for --version: the writer must die with the
         # timeout, may write only a capped amount, and only inside a throwaway folder (never the server's cwd).
-        marker = Path(tempfile.mkdtemp(prefix="flood-")) / "pid"
-        tool = self.fake_gdb(f'(echo $$ > "{marker}"; exec yes > flood.txt) & sleep 30')
+        folder = tempfile.mkdtemp(prefix="flood-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        marker = Path(folder) / "pid"
+        tool = self.fake_gdb("exit 0", version_body=f'(echo $$ > "{marker}"; exec yes > flood.txt) & sleep 30')
         t0 = time.time()
         self.assertEqual(cpp_trace.tool_version(tool), "unknown")
         self.assertLess(time.time() - t0, 6)
@@ -816,7 +851,7 @@ class BrokenTracer(unittest.TestCase):
         self.assertFalse(Path("flood.txt").exists())
 
     def test_version_check_reads_a_normal_version(self):
-        self.assertEqual(cpp_trace.tool_version(self.fake_gdb('echo "GNU gdb (Ubuntu) 15.1"')), "15.1")
+        self.assertEqual(cpp_trace.tool_version(self.fake_gdb("exit 0", version_body='echo "GNU gdb (Ubuntu) 15.1"; exit 0')), "15.1")
 
     def test_toolchain_missing(self):
         old = os.environ.get("PATH"), os.environ.get("CODEVIZ_GDB"), os.environ.get("CODEVIZ_GPP")

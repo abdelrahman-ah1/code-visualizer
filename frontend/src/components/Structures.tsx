@@ -3,7 +3,7 @@ import type { TraceEvent } from '../types';
 import { CARD, GEOM, REC, arrayOmitted, cardRows, portY, cellCentre, accessTargets, accessClause, changedBetween, fmt, laneSummary, linkFieldsByType, linkPath, recGeom, graphSpec, vertexCutOff, vertexDisplay, vertexEdges } from '../structures';
 import type { Link, Scene } from '../structures';
 import type { Value } from '../types';
-import { FRAMES_W, FramesColumn, layoutFrames } from './Frames';
+import { FRAMES_W, FramesColumn, HEAP_TOP, layoutFrames } from './Frames';
 import { indexMarks } from '../indexmarks';
 import { namesFor } from '../changes';
 import type { IndexMark } from '../indexmarks';
@@ -59,8 +59,8 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
   // Visualization plan A1: the frames column (variables with arrows into the diagram). On by default; the reader can hide it.
   const [showVars, setShowVars] = useState(true);
   const frameLayout = useMemo(() => layoutFrames(event), [event]);
-  const withVars = showVars && event.frames.length > 0, offX = withVars ? FRAMES_W : 0;
-  const totalW = scene.width + offX, totalH = Math.max(scene.height, withVars ? frameLayout.height + 10 : 0);
+  const withVars = showVars && event.frames.length > 0, offX = withVars ? FRAMES_W : 0, offY = withVars ? HEAP_TOP : 0;
+  const totalW = scene.width + offX, totalH = Math.max(scene.height + offY, withVars ? frameLayout.height + 10 : 0);
   const userZoom = useRef(false);   // once the reader sets a zoom, the panel stops fitting scenes for them
   const setZ = (z: number) => { userZoom.current = true; setZoom(Math.min(2.5, Math.max(0.2, Math.round(z * 100) / 100))); };
   const pan = (dx: number, dy: number) => box.current?.scrollBy({ left: dx, top: dy, behavior: 'smooth' });
@@ -107,6 +107,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
     const boxesBottom = Math.max(0, ...Object.values(scene.boxes).map((b) => b.y + b.h)) + 40;
     // Fitted to the structures only, as before the frames column existed: a call, a return or a growing list must not
     // rescale the whole picture under the reader. The column may then need a sideways pan; "Fit all" includes it.
+    // The arrow-lane margin on top (HEAP_TOP) is left out for the same reason.
     const k = Math.min((el.clientWidth - 12) / scene.width, (el.clientHeight - 12) / Math.min(scene.height, boxesBottom), 1);
     setZoom(k < 0.95 ? Math.min(1, Math.max(0.45, Math.round(k * 100) / 100)) : 1);
   }, [scene.width, scene.height]);
@@ -188,7 +189,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
       <svg onMouseOver={(e) => hoverAt(e.target)} onMouseLeave={() => hoverAt(null)} data-hl={hl?.id ?? hl?.name ?? undefined} width={Math.ceil(totalW * zoom)} height={Math.ceil(totalH * zoom)} viewBox={`0 0 ${totalW} ${totalH}`} role="img" aria-label={summaries.join('. ')} data-testid="structure-svg" data-zoom={zoom}>
         <defs><marker id="cv-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" className="arrowhead"/></marker><marker id="cv-arrowhead-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10z" className="arrowhead-muted"/></marker><marker id="cv-var-head" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10z" className="var-head"/></marker><marker id="cv-var-head-quiet" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10z" className="var-head quiet"/></marker></defs>
         {hlRule && <style>{hlRule}</style>}
-        <g className="heap-area" transform={offX ? `translate(${offX} 0)` : undefined}>
+        <g className="heap-area" transform={offX ? `translate(${offX} ${offY})` : undefined}>
         {/* Visualization plan C2: objects that dropped out of this step fade out where they were, instead of vanishing. */}
         {ghosts.map(([id, b, type]) => <g key={`${id}@${event.step}`} className="ghost" data-testid={`ghost-${id}`} transform={`translate(${b.x} ${b.y})`}>
           <title>{`${type} ${id} is no longer reachable at this step`}</title>
