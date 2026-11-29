@@ -19,6 +19,21 @@ React + TypeScript UI  ->  FastAPI backend (127.0.0.1)  ->  Python tracer (sys.s
 
 Replay happens entirely in the browser from saved snapshots. Stepping back never re-runs your program and cannot undo file or network effects.
 
+## What you see while stepping
+
+- **Source** with two markers: ▶ on the line that runs next (a `line` step is recorded *before* its line runs) and a faint → on the line that just ran.
+- **What this step did**: a short plain-words list of what changed since the previous step (a variable set, an object created, a field or cell changed, output printed).
+- **Structure diagram** with a **frames column** on the left: one box per call, each variable a row. Plain values are written in the row; a reference is a dot with an arrow to the object, so two names sharing one object show two arrows into one box. Hide it with the **Variables** button.
+- **Index markers** under array cells for integer variables used as indexes (`i`, `lo`, `hi` ...), including "past the end".
+- **Fading ghosts**: an object that dropped out at this step fades out where it was instead of vanishing.
+- **Crossed-out old values**: a variable or cell whose value just changed shows its previous value crossed out, for that step only.
+- **Hover linking**: pointing at a variable row or an object highlights the object, the rows that refer to it, and the matching source lines.
+- **Stepping**: next/previous, **Step over** / **Back over** a call, **Step out** of the current function, breakpoints (click a line number), play with a speed choice, and a timeline with marks for calls, returns and exceptions.
+- **Keyboard shortcuts**: arrows to step, Shift + arrows to step over/out, Home/End, Space to play; press **?** for the list.
+- **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). **Full detail** brings them back; the choice is remembered.
+- **Details tabs**: Heap, Call stack, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
+- **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
+
 ## Quick start
 
 Requirements: Python 3.12, Node 22.12 or newer. For C++ also `g++` and `gdb` (Linux verified; on Windows use WSL, see `WSL_SETUP.md`).
