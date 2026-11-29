@@ -327,3 +327,11 @@ main[data-detail=simple] .frame-line { display:none; }
 .predict-result.right { color:var(--accent); }
 .predict-result.wrong { color:var(--warn); }
 .predict-result button { min-height:32px; padding:4px 12px; }
+/* UI step 1: keyboard shortcuts. */
+.link-button { min-height:0; padding:0 2px; border:0; background:none; color:var(--accent); text-decoration:underline; font-size:inherit; cursor:pointer; }
+.shortcuts { border:1px solid var(--line); border-radius:8px; background:var(--raised); padding:10px 14px; margin:4px 0 8px; font-size:13px; }
+.shortcuts dl { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:4px 18px; margin:0 0 6px; }
+.shortcuts dl div { display:flex; gap:10px; align-items:baseline; }
+.shortcuts dt { flex:none; min-width:110px; }
+.shortcuts dd { margin:0; color:var(--muted); }
+kbd { font:12px ui-monospace, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:1px 5px; background:var(--panel); }
