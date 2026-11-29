@@ -8,15 +8,21 @@ use the network. Start it bound to 127.0.0.1 (see README) and never expose it pu
 Because a web page you visit could try to POST code to localhost, every /api request is
 checked for a local Host header and, when present, an allowed Origin (see guard() below).
 """
+from collections import OrderedDict
+import hashlib
 import hmac
 import json
 import logging
 import os
+import re
 import secrets
+import shutil
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
+import uuid
 from urllib.parse import urlsplit
 
 from contextlib import asynccontextmanager
@@ -45,6 +51,14 @@ DEFAULT_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173",
                    "http://127.0.0.1:4173", "http://localhost:4173"]
 MAX_BODY_BYTES = 300_000          # source is capped at 64 KiB and stdin at 8 KiB by capture()
 MAX_CONCURRENT_RUNS = int(os.environ.get("CODEVIZ_MAX_RUNS", "2"))
+# A request that finds every slot busy waits up to QUEUE_WAIT seconds for one, with at most MAX_QUEUE requests
+# waiting; past either limit it gets 429 with Retry-After. Read at call time so tests (and operators) can change them.
+QUEUE_WAIT = float(os.environ.get("CODEVIZ_QUEUE_WAIT", "3"))
+MAX_QUEUE = int(os.environ.get("CODEVIZ_MAX_QUEUE", "8"))
+# Refuse new runs (503 low_disk) when the temp folder's disk has less free space than this. Each run may write up to
+# 16 MiB per recording file; the disk filling up silently broke every run in one test session.
+MIN_FREE_BYTES = int(os.environ.get("CODEVIZ_MIN_FREE_MB", "512")) * 1024 * 1024
+BASELINE_PYTHON = (3, 12)   # traces (line numbers, steps) differ between Python versions
 
 
 log = logging.getLogger("codeviz.backend")
@@ -58,6 +72,115 @@ def allowed_origins():
 # One tracer run is a whole Python process. A small cap keeps a laptop responsive.
 # acquire(blocking=False) means extra requests get a quick 429 instead of piling up.
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
+_waiting_lock = threading.Lock()
+_waiting = 0
+
+
+def take_slot():
+    """Wait (bounded) for a run slot. True when one was taken; the caller must release it."""
+    global _waiting
+    if _slots.acquire(blocking=False):
+        return True
+    with _waiting_lock:
+        if _waiting >= MAX_QUEUE:
+            return False
+        _waiting += 1
+    try:
+        return _slots.acquire(timeout=QUEUE_WAIT) if QUEUE_WAIT > 0 else False
+    finally:
+        with _waiting_lock:
+            _waiting -= 1
+
+
+class TraceCache:
+    """Recent trace bodies, so running the same program again (the examples, a re-run) answers at once.
+
+    Keyed by everything that shapes the recording. Only results the same input reproduces are kept: never timeouts,
+    tracer failures or limits that depend on machine load, and never programs that look like they use randomness,
+    the clock or the environment (their next run would differ). Bounded by total bytes and by age."""
+
+    NONDETERMINISTIC = re.compile(r"\b(random|randint|randrange|shuffle|uuid|secrets|urandom|time|datetime|clock|"
+                                  r"rand|srand|random_device|mt19937|chrono|getenv|environ|hash|id)\b")
+    STABLE_STATUSES = {"ok", "error", "unsupported", "trace_limit"}
+    LOAD_DEPENDENT_LIMITS = {"wall_time", "step_time", "cpu_time", "memory"}
+
+    def __init__(self, max_bytes, max_entry_bytes, ttl_seconds):
+        self.max_bytes, self.max_entry_bytes, self.ttl = max_bytes, max_entry_bytes, ttl_seconds
+        self.items, self.size, self.lock = OrderedDict(), 0, threading.Lock()
+
+    @staticmethod
+    def key(req):
+        raw = json.dumps([req.language, req.source, req.stdin, req.timeout, req.max_events, req.pooled], ensure_ascii=True)
+        return hashlib.sha256(raw.encode("ascii")).hexdigest()
+
+    def cacheable_source(self, source):
+        return not self.NONDETERMINISTIC.search(source)
+
+    def cacheable_result(self, final):
+        if final.get("status") not in self.STABLE_STATUSES:
+            return False
+        if (final.get("limit_hit") or {}).get("kind") in self.LOAD_DEPENDENT_LIMITS:
+            return False
+        # C++: the separate memory check can time out under load, which changes the findings.
+        return not any(d.get("kind") == "check-timeout" for d in final.get("diagnostics") or [])
+
+    def get(self, key):
+        with self.lock:
+            hit = self.items.get(key)
+            if hit is None:
+                return None
+            body, stored = hit
+            if time.monotonic() - stored > self.ttl:
+                self._drop(key)
+                return None
+            self.items.move_to_end(key)
+            return body
+
+    def put(self, key, body):
+        if len(body) > self.max_entry_bytes or self.max_bytes <= 0:
+            return
+        with self.lock:
+            if key in self.items:
+                self._drop(key)
+            self.items[key] = (body, time.monotonic())
+            self.size += len(body)
+            while self.size > self.max_bytes and self.items:
+                self._drop(next(iter(self.items)))
+
+    def _drop(self, key):
+        body, _ = self.items.pop(key)
+        self.size -= len(body)
+
+    def clear(self):
+        with self.lock:
+            self.items.clear()
+            self.size = 0
+
+
+cache = TraceCache(max_bytes=int(os.environ.get("CODEVIZ_CACHE_MB", "64")) * 1024 * 1024,
+                   max_entry_bytes=8 * 1024 * 1024, ttl_seconds=float(os.environ.get("CODEVIZ_CACHE_TTL", "1800")))
+
+
+def final_fields(result):
+    """The trace's run-level fields (status, limit_hit, diagnostics...) without parsing the events.
+
+    The Python launcher returns the trace as a JSON string that ends with those fields (trace_capture splices the
+    worker's final record after the events). Every quote inside a JSON string value is escaped, so the last unescaped
+    `"status":"` in the text is that final record's key, and parsing from there is cheap (stdout/stderr are capped)."""
+    if isinstance(result, dict):
+        return result
+    at = result.rfind('"status":"')
+    try:
+        return json.loads("{" + result[at:]) if at > 0 else {}
+    except ValueError:
+        return {}
+
+
+def free_disk_bytes():
+    try:
+        return shutil.disk_usage(tempfile.gettempdir()).free
+    except OSError:
+        return 0
 
 # Per-session token. At startup the server makes a random token and writes it to a file only
 # your user can read; the Vite dev/preview proxy reads that file and adds it to every /api
@@ -98,8 +221,28 @@ def acquire_token_file(path):
     return token, fd
 
 
+def self_check():
+    """Log what this server will run with, and warn about setups known to change recordings."""
+    gdb, gpp = find_tools()
+    log.info(json.dumps({"event": "startup", "python": sys.version.split()[0],
+                         "gpp": tool_version(gpp) if gpp else None, "gdb": tool_version(gdb) if gdb else None,
+                         "max_runs": MAX_CONCURRENT_RUNS, "max_queue": MAX_QUEUE, "queue_wait_s": QUEUE_WAIT}))
+    if sys.version_info[:2] != BASELINE_PYTHON:
+        log.warning("Python %s is not the %d.%d baseline: recorded line numbers and steps can differ from the "
+                    "committed examples.", sys.version.split()[0], *BASELINE_PYTHON)
+    if free_disk_bytes() < MIN_FREE_BYTES:
+        log.warning("Less than %d MB free for recordings in %s; runs will be refused until space is freed.",
+                    MIN_FREE_BYTES // 1048576, tempfile.gettempdir())
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    if not log.handlers:   # one JSON object per line on stderr, next to uvicorn's own log
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        log.addHandler(handler)
+        log.setLevel(logging.INFO)
+    self_check()
     token, fd = acquire_token_file(token_path())
     _app.state.token = token
     try:
@@ -117,8 +260,18 @@ app = FastAPI(title="Code Visualizer local backend", docs_url=None, redoc_url=No
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
 
-def fail(status, code, message):
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+def fail(status, code, message, request_id=None, headers=None):
+    body = {"code": code, "message": message}
+    if request_id:
+        body["request_id"] = request_id   # lets a user quote it in a report; the server log has the same id
+    return JSONResponse({"error": body}, status_code=status, headers=headers)
+
+
+REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+def request_id_of(request):
+    return getattr(request.state, "request_id", None)
 
 
 @app.middleware("http")
@@ -144,6 +297,17 @@ async def guard(request: Request, call_next):
     return await call_next(request)
 
 
+@app.middleware("http")
+async def tag_request(request: Request, call_next):
+    """Give every request an id (or keep a well-formed one from a proxy) and echo it back. Added after guard(), so it
+    runs first and even refused requests carry it."""
+    incoming = request.headers.get("x-request-id") or ""
+    request.state.request_id = incoming if REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex
+    response = await call_next(request)
+    response.headers["X-Request-Id"] = request.state.request_id
+    return response
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
     first = exc.errors()[0] if exc.errors() else {}
@@ -155,8 +319,10 @@ async def validation_error(request: Request, exc: RequestValidationError):
 async def unexpected_error(request: Request, exc: Exception):
     """Last line of defence for any route: log the details here, send the client only a generic JSON error.
     A traceback in a response would leak file paths and internals once this runs anywhere but your own machine."""
-    log.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return fail(500, "internal_error", "Something went wrong on the server. Try again.")
+    rid = request_id_of(request)
+    log.exception("Unhandled error on %s %s (request %s)", request.method, request.url.path, rid)
+    return fail(500, "internal_error", "Something went wrong on the server. Try again.", rid,
+                headers={"X-Request-Id": rid} if rid else None)
 
 
 class TraceRequest(BaseModel):
@@ -180,7 +346,27 @@ def cpp_status():
 
 @app.get("/api/health")
 def health():
+    """Liveness: the process answers. Cheap; use /api/ready to decide whether to send it work."""
     return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status()}
+
+
+def temp_writable():
+    try:
+        with tempfile.NamedTemporaryFile(prefix="codeviz-ready-"):
+            return True
+    except OSError:
+        return False
+
+
+@app.get("/api/ready")
+def ready():
+    """Readiness: can this server take a run right now? 503 with the failing checks when not. C++ missing is
+    reported but does not make the server unready (Python still works)."""
+    free = free_disk_bytes()
+    checks = {"disk": free >= MIN_FREE_BYTES, "temp_writable": temp_writable(), "queue": _waiting < MAX_QUEUE}
+    body = {"ready": all(checks.values()), "checks": checks, "free_disk_mb": free // 1048576,
+            "waiting": _waiting, "cpp": cpp_status()}
+    return JSONResponse(body, status_code=200 if body["ready"] else 503)
 
 
 def title_of(stem: str) -> str:
@@ -206,15 +392,27 @@ def examples():
 
 
 @app.post("/api/trace")
-def trace(req: TraceRequest):
+def trace(req: TraceRequest, request: Request):
     """Run the tracer once and return the canonical trace (codeviz.trace/1.0) unchanged.
 
     The tracer's own statuses (error, timeout, trace_limit...) come back as HTTP 200 with that
     status inside the trace: a run that failed is still a recording the UI can replay.
     HTTP errors are reserved for requests that never reached the tracer.
     """
-    if not _slots.acquire(blocking=False):
-        return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
+    rid = request_id_of(request)
+    key = cache.key(req) if cache.cacheable_source(req.source) else None
+    body = cache.get(key) if key else None
+    if body is not None:
+        log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "cache": "hit", "bytes": len(body)}))
+        return Response(body, media_type="application/json", headers={"Cache-Control": "no-store", "X-Codeviz-Cache": "hit"})
+    if free_disk_bytes() < MIN_FREE_BYTES:
+        log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "low_disk"}))
+        return fail(503, "low_disk", "The server is low on disk space and cannot record runs right now. Try again later.",
+                    rid, headers={"Retry-After": "60"})
+    if not take_slot():
+        log.warning(json.dumps({"event": "refused", "request_id": rid, "reason": "busy", "waiting": _waiting}))
+        return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.",
+                    rid, headers={"Retry-After": "2"})
     try:
         started = time.perf_counter()
         try:
@@ -223,16 +421,24 @@ def trace(req: TraceRequest):
             else:
                 result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled)
         except ValueError as exc:  # size limits checked in bytes by the launchers
-            return fail(413, "too_large", str(exc))
+            return fail(413, "too_large", str(exc), rid)
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
-            log.exception("Tracer failed (language=%s)", req.language)
-            return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
+            log.exception("Tracer failed (language=%s, request %s)", req.language, rid)
+            return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.", rid)
         captured = time.perf_counter()
         # json.dumps directly: returning the dict would make FastAPI walk all ~100k values first.
         body = result if isinstance(result, str) else json.dumps(result, ensure_ascii=True, allow_nan=False)
         encoded = time.perf_counter()
     finally:
         _slots.release()
-    timing = f"capture;dur={(captured - started) * 1000:.1f}, encode;dur={(encoded - captured) * 1000:.1f}"
+    final = final_fields(result)
+    stored = bool(key) and cache.cacheable_result(final)
+    if stored:
+        cache.put(key, body)
+    capture_ms, encode_ms = (captured - started) * 1000, (encoded - captured) * 1000
+    log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "status": final.get("status"),
+                         "limit": (final.get("limit_hit") or {}).get("kind"), "capture_ms": round(capture_ms, 1),
+                         "encode_ms": round(encode_ms, 1), "bytes": len(body), "cache": "stored" if stored else "miss"}))
+    timing = f"capture;dur={capture_ms:.1f}, encode;dur={encode_ms:.1f}"
     return Response(body, media_type="application/json",
-                    headers={"Server-Timing": timing, "Cache-Control": "no-store"})
+                    headers={"Server-Timing": timing, "Cache-Control": "no-store", "X-Codeviz-Cache": "miss"})

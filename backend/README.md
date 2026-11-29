@@ -21,11 +21,12 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 
 | Request | Answer |
 |---|---|
-| `GET /api/health` | `{status, python, max_concurrent_runs}` |
-| `GET /api/examples` | `{examples: [{id, title, source, stdin}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/` |
-| `POST /api/trace` with JSON `{source, stdin?, timeout?, max_events?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
+| `GET /api/health` | Liveness: `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb}}` |
+| `GET /api/ready` | Readiness: `{ready, checks: {disk, temp_writable, queue}, free_disk_mb, waiting, cpp}`; HTTP 503 when a check fails (C++ missing alone does not) |
+| `GET /api/examples` | `{examples: [{id, title, source, stdin, language}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/`, `backend/cpp_examples/` |
+| `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, pooled?}` | the trace (`codeviz.trace/1.0`); `language` is `python` (default) or `cpp`; `pooled: true` (Python) answers in the node-pool encoding |
 
-Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2), `max_events` 1 to 2000 (default 500). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
+Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2 for Python, 5 for C++), `max_events` 1 to 2000 (default 500). Code the parser rejects, and uncaught exceptions, come back with `error.message`, `error.line` (and `column` for syntax errors) and a matching `diagnostics` entry; see `TRACE_FORMAT.md`. A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
 
 | Status | `error.code` | When |
 |---|---|---|
@@ -34,7 +35,15 @@ Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (de
 | 413 | `too_large` | body over 300 kB, or source/stdin over their byte limits |
 | 415 | `bad_content_type` | POST that is not `application/json` |
 | 422 | `invalid_request` | missing or out-of-range field |
-| 429 | `busy` | more than `CODEVIZ_MAX_RUNS` (default 2) runs at once |
+| 429 | `busy` | every run slot (`CODEVIZ_MAX_RUNS`, default 2) stayed busy for `CODEVIZ_QUEUE_WAIT` seconds (default 3), or `CODEVIZ_MAX_QUEUE` requests (default 8) were already waiting. Has `Retry-After`. |
+| 500 | `tracer_failed`, `internal_error` | a bug in the launcher or server; details are in the server log only |
+| 503 | `low_disk` | less than `CODEVIZ_MIN_FREE_MB` (default 512) free in the temp folder. Has `Retry-After`. |
+
+Error bodies are `{"error": {"code", "message", "request_id"}}`. Every response carries `X-Request-Id` (a well-formed incoming `X-Request-Id` is kept), and the server logs one JSON line per run with the same id, the status, timings and size, so a user can quote the id in a report.
+
+**Result cache.** Running the same program again with the same input and limits returns the stored recording at once (`X-Codeviz-Cache: hit`). Only results the same input reproduces are kept: never timeouts, tracer failures or memory/CPU limits, and never programs that mention randomness, the clock or the environment (`random`, `time`, `datetime`, `uuid`, `rand`, `chrono`, `getenv`...). Size `CODEVIZ_CACHE_MB` (default 64, 0 turns it off), age `CODEVIZ_CACHE_TTL` seconds (default 1800).
+
+At startup the server logs the Python, g++ and gdb versions it will use, and warns when Python is not 3.12 (recordings differ between versions) or the disk is low.
 
 Allowed Origins are the Vite dev and preview servers on `127.0.0.1` and `localhost` (ports 5173, 4173). Add more with `CODEVIZ_ORIGINS=http://127.0.0.1:3000,...`.
 

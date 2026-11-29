@@ -6,6 +6,7 @@ JSON came back. Real tracer subprocesses run, so these are slower than pure unit
 import json
 from pathlib import Path
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -20,6 +21,18 @@ ROOT = Path(__file__).resolve().parents[2]
 # The Host header must be local, or the guard refuses the request (that is tested below).
 client = TestClient(backend.app, base_url="http://127.0.0.1:8000")
 JSON = {"content-type": "application/json"}
+
+
+def setUpModule():
+    # Most tests here mock the tracer or count its runs, so they need every request to reach it. The cache has its own
+    # tests below, which turn it back on.
+    global _cache_bytes
+    _cache_bytes, backend.cache.max_bytes = backend.cache.max_bytes, 0
+    backend.cache.clear()
+
+
+def tearDownModule():
+    backend.cache.max_bytes = _cache_bytes
 
 
 def post(body, headers=None):
@@ -255,7 +268,7 @@ class Concurrency(unittest.TestCase):
             return real(*args, **kwargs)
 
         with mock.patch.object(backend, "_slots", threading.BoundedSemaphore(1)), \
-                mock.patch.object(backend, "capture", slow):
+                mock.patch.object(backend, "QUEUE_WAIT", 0.2), mock.patch.object(backend, "capture", slow):
             first = {}
             t = threading.Thread(target=lambda: first.update(r=post({"source": "x = 1"})))
             t.start()
@@ -263,6 +276,7 @@ class Concurrency(unittest.TestCase):
             busy = post({"source": "x = 2"})
             self.assertEqual(busy.status_code, 429)
             self.assertEqual(busy.json()["error"]["code"], "busy")
+            self.assertEqual(busy.headers["retry-after"], "2")
             release.set()
             t.join(10)
             self.assertEqual(first["r"].status_code, 200)
@@ -289,6 +303,155 @@ class Concurrency(unittest.TestCase):
         self.assertEqual(r.json()["error"]["code"], "internal_error")
         self.assertNotIn("secret", r.text)
         self.assertIn("secret /home/path", "\n".join(logged.output))   # the details stay in the server log
+
+
+
+class Robustness(unittest.TestCase):
+    """Phase 1 hardening: wait queue, result cache, request ids, readiness and the disk guard."""
+
+    def run_two(self, wait, release_after):
+        """Hold the only slot with a slow first run; return the second request's response."""
+        started, release = threading.Event(), threading.Event()
+        real = backend.capture
+
+        def slow(*args, **kwargs):
+            started.set()
+            release.wait(5)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(backend, "_slots", threading.BoundedSemaphore(1)), \
+                mock.patch.object(backend, "QUEUE_WAIT", wait), mock.patch.object(backend, "capture", slow):
+            first = {}
+            t = threading.Thread(target=lambda: first.update(r=post({"source": "x = 1"})))
+            t.start()
+            self.assertTrue(started.wait(5))
+            threading.Timer(release_after, release.set).start()
+            second = post({"source": "x = 2"})
+            release.set()
+            t.join(10)
+            self.assertEqual(first["r"].status_code, 200)
+            return second
+
+    def test_a_request_waits_for_a_slot_instead_of_failing(self):
+        self.assertEqual(self.run_two(wait=3, release_after=0.3).status_code, 200)
+
+    def test_full_wait_queue_answers_429_at_once(self):
+        with mock.patch.object(backend, "MAX_QUEUE", 0):
+            r = self.run_two(wait=3, release_after=2)
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (429, "busy"))
+        self.assertIn("retry-after", r.headers)
+
+    def test_every_response_has_a_request_id_and_a_good_incoming_one_is_kept(self):
+        self.assertRegex(client.get("/api/health").headers["x-request-id"], r"^[0-9a-f]{32}$")
+        self.assertEqual(client.get("/api/health", headers={"x-request-id": "abc-123"}).headers["x-request-id"], "abc-123")
+        self.assertNotEqual(client.get("/api/health", headers={"x-request-id": "bad id<>"}).headers["x-request-id"], "bad id<>")
+
+    def test_server_error_body_carries_the_request_id(self):
+        quiet = TestClient(backend.app, base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
+        with mock.patch.object(backend, "cpp_status", side_effect=RuntimeError("x")), self.assertLogs("codeviz.backend", "ERROR"):
+            r = quiet.get("/api/health", headers={"x-request-id": "req-42"})
+        self.assertEqual(r.json()["error"]["request_id"], "req-42")
+        self.assertEqual(r.headers["x-request-id"], "req-42")
+
+    def test_each_run_is_logged_as_one_json_line(self):
+        with self.assertLogs("codeviz.backend", "INFO") as logged:
+            post({"source": "x = 1\n"}, headers={"x-request-id": "log-1"})
+        [line] = [json.loads(m.split(":", 2)[2]) for m in logged.output if '"event": "run"' in m]
+        self.assertEqual((line["request_id"], line["language"], line["status"]), ("log-1", "python", "ok"))
+        self.assertIn("capture_ms", line)
+
+    def test_ready_is_200_normally_and_503_on_low_disk(self):
+        r = client.get("/api/ready")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["ready"])
+        with mock.patch.object(backend, "free_disk_bytes", return_value=1024):
+            low = client.get("/api/ready")
+        self.assertEqual(low.status_code, 503)
+        self.assertFalse(low.json()["checks"]["disk"])
+
+    def test_low_disk_refuses_runs_before_starting_the_tracer(self):
+        with mock.patch.object(backend, "free_disk_bytes", return_value=1024), \
+                mock.patch.object(backend, "capture", side_effect=AssertionError("must not run")):
+            r = post({"source": "x = 1"})
+        self.assertEqual((r.status_code, r.json()["error"]["code"]), (503, "low_disk"))
+        self.assertEqual(r.headers["retry-after"], "60")
+
+
+class Cache(unittest.TestCase):
+    def setUp(self):
+        backend.cache.clear()
+        self.enabled = mock.patch.object(backend.cache, "max_bytes", 16 * 1024 * 1024)
+        self.enabled.start()
+
+    def tearDown(self):
+        self.enabled.stop()
+        backend.cache.clear()
+
+    def counted(self):
+        real, calls = backend.capture, []
+
+        def spy(*args, **kwargs):
+            calls.append(1)
+            return real(*args, **kwargs)
+        return mock.patch.object(backend, "capture", spy), calls
+
+    def test_same_program_twice_runs_once_and_returns_the_same_body(self):
+        patch, calls = self.counted()
+        with patch:
+            first, second = post({"source": "a = [1]\nb = a\n"}), post({"source": "a = [1]\nb = a\n"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(first.content, second.content)
+        self.assertEqual((first.headers["x-codeviz-cache"], second.headers["x-codeviz-cache"]), ("miss", "hit"))
+
+    def test_any_difference_in_the_request_is_a_different_entry(self):
+        patch, calls = self.counted()
+        with patch:
+            post({"source": "x = input()\n", "stdin": "a\n"})
+            post({"source": "x = input()\n", "stdin": "b\n"})
+            post({"source": "x = input()\n", "stdin": "b\n", "max_events": 10})
+        self.assertEqual(len(calls), 3)
+
+    def test_timeouts_and_errors_from_load_are_never_cached(self):
+        patch, calls = self.counted()
+        with patch:
+            for _ in range(2):
+                self.assertEqual(post({"source": "x = sum(range(10 ** 10))\n", "timeout": 0.1}).json()["status"],
+                                 "timeout")
+        self.assertEqual(len(calls), 2)
+
+    def test_uncaught_errors_are_cached_because_they_repeat(self):
+        patch, calls = self.counted()
+        with patch:
+            post({"source": "x = 1 / 0\n"})
+            self.assertEqual(post({"source": "x = 1 / 0\n"}).headers["x-codeviz-cache"], "hit")
+        self.assertEqual(len(calls), 1)
+
+    def test_programs_using_randomness_or_the_clock_always_run(self):
+        patch, calls = self.counted()
+        with patch:
+            for source in ("import random\nx = random.random()\n", "import time\nt = time.time()\n"):
+                post({"source": source})
+                post({"source": source})
+        self.assertEqual(len(calls), 4)
+
+    def test_cache_stays_under_its_byte_budget_dropping_the_oldest(self):
+        small = backend.TraceCache(max_bytes=10, max_entry_bytes=10, ttl_seconds=60)
+        small.put("a", "12345")
+        small.put("b", "12345")
+        small.put("c", "12345")
+        self.assertEqual((small.get("a"), small.get("b"), small.get("c")), (None, "12345", "12345"))
+        small.put("big", "x" * 11)
+        self.assertIsNone(small.get("big"))
+
+    def test_entries_expire(self):
+        short = backend.TraceCache(max_bytes=100, max_entry_bytes=100, ttl_seconds=0)
+        short.put("a", "1")
+        time.sleep(0.01)
+        self.assertIsNone(short.get("a"))
+
+    def test_final_fields_reads_status_without_parsing_events(self):
+        body = backend.capture('print(\'"status":"ok"\')\nx = 1 / 0\n', as_json=True)
+        self.assertEqual(backend.final_fields(body)["status"], "error")
 
 
 if __name__ == "__main__":
