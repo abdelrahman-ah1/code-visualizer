@@ -167,7 +167,9 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .sticky-bar { background:var(--bg); padding-bottom:6px; border-bottom:1px solid var(--line); margin-bottom:10px; }
 .sticky-bar .controls { padding:8px 0; }
 .sticky-bar .event-status { margin-bottom:4px; padding:8px 14px; }
-.sticky-bar .breakpoint-note { margin:0 0 4px; }
+.sticky-bar .note-row { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:6px; margin:0 0 4px; }
+.sticky-bar .breakpoint-note { margin:0; }
+.note-row > .link-button { font-size:12px; }
 .col-left .output-grid { grid-template-columns:1fr 1fr; }
 .col-left .output pre { max-height:64px; overflow:auto; margin:0; }
 .col-left .output { padding:10px 14px; }
