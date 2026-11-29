@@ -28,6 +28,19 @@ test('paste code, run, replay: alias program shows one shared list', async ({ pa
   await expect(page.getByTestId('load-stats')).toContainText('validated');
 });
 
+test('the fixture menu shows the open fixture, and goes back once something else is open', async ({ page }) => {
+  const menu = page.getByLabel('Example trace');
+  await menu.selectOption('05_alias');
+  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible();
+  await expect(menu).toHaveValue('05_alias');
+  await menu.selectOption('02_loop');
+  await expect(menu).toHaveValue('02_loop');
+  await page.getByLabel('Example program').selectOption('08_stdout_input');
+  await run(page).click();                                   // a recorded run is not a fixture
+  await expect(page.locator('.recording-name')).toContainText('editor-run');
+  await expect(menu).toHaveValue('');
+});
+
 test('built-in examples load into the editor and run, including input', async ({ page }) => {
   await page.getByLabel('Example program').selectOption('08_stdout_input');
   await expect((await ed(page))).toHaveValue(/input\(\)/);
