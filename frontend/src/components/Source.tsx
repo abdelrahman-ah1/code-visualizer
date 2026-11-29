@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef } from 'react';
+import { Info } from './Info';
 
 // Marker per event type: arrow for a line or call, a return arrow, a warning sign for an exception.
 const MARK: Record<string, string> = { line: '\u25B6', call: '\u25B6', return: '\u21A9', exception: '\u26A0' };
@@ -21,7 +22,7 @@ export const Source = memo(function Source({ lines, line, ranLine, kind, breakpo
     if (item && parent && (item.offsetTop < parent.scrollTop || item.offsetTop + item.offsetHeight > parent.scrollTop + parent.clientHeight)) parent.scrollTop = item.offsetTop - parent.clientHeight / 2;
   }, [line]);
   const toggle = useCallback((n: number) => onToggleBreakpoint(n), [onToggleBreakpoint]);
-  return <section className="panel source-panel"><h2>Source <small>read only · <span className="legend-ran">→ just ran</span> · <span className="legend-next">▶ runs next</span> · click a line number for a breakpoint</small></h2><div className="source" tabIndex={0} aria-label="Recorded source" ref={box}>
+  return <section className="panel source-panel"><h2>Source <small><span className="legend-ran">→ just ran</span> · <span className="legend-next">▶ runs next</span></small> <Info label="About the source view">Read only. ▶ marks the line about to run, → the line that just ran. Click a line number to set a breakpoint.</Info></h2><div className="source" tabIndex={0} aria-label="Recorded source" ref={box}>
     {lines.map((text, i) => <CodeLine key={i} n={i + 1} text={text} active={line === i + 1} ran={ranLine === i + 1 && line !== i + 1} kind={kind} breakpoint={breakpoints.has(i + 1)} onToggle={toggle}/>)}
   </div></section>;
 });

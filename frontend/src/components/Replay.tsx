@@ -12,6 +12,7 @@ import { Watch } from './Watch';
 import { Diagnostics } from './Diagnostics';
 import { WhatChanged } from './WhatChanged';
 import { Predict } from './Predict';
+import { Info } from './Info';
 import { describeStep } from '../changes';
 import { SHORTCUTS, shortcutFor } from '../shortcuts';
 import { stepBackOver, stepOut, stepOver } from '../stepping';
@@ -59,10 +60,10 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.removeEventListener('keydown', onKey);
   });
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
-  return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>{found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}<b>Recorded run: {trace.status}</b><span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}{found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span><small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
+  return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>{found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}<b>Recorded run: {trace.status}</b><span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}{found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span><Info label="About replay" testId="info-replay">Replay reads saved states only. It does not run code or undo the original program's side effects. A complete capture does not guarantee a complete heap.</Info><small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
     <div className="sticky-bar">
       <Controls playback={p} count={trace.events.length} stops={stops} events={trace.events}/>
-      <p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}` : 'Click a line number in the source to set a breakpoint. Breakpoints stop at recorded steps, they do not re-run the program.'} <button type="button" className="link-button" data-testid="shortcuts-button" aria-expanded={help} onClick={() => setHelp(!help)}>Keyboard shortcuts (?)</button></p>
+      <p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}` : <>Click a line number to set a breakpoint. <Info label="About breakpoints">Breakpoints stop at recorded steps. They do not re-run the program.</Info></>} <button type="button" className="link-button" data-testid="shortcuts-button" aria-expanded={help} onClick={() => setHelp(!help)}>Keyboard shortcuts (?)</button></p>
       {help && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts" data-testid="shortcuts"><dl>{SHORTCUTS.map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.action}</dd></div>)}</dl><button type="button" className="link-button" onClick={() => setHelp(false)}>Close (Esc)</button></div>}
       <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>{p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}{event.exception_type && <span className="warning">{event.exception_type}</span>}{event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}{event.truncated.length > 0 && <span className="warning">Snapshot omissions: {event.truncated.join(', ')}</span>}</> : <b>No snapshots captured. The run status and final output still apply.</b>}</div>
     </div>
@@ -93,5 +94,5 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
       </div>
     </div>
     </div>
-    <p className="hint">Replay reads saved states only. It does not run code or undo the original program's side effects. Complete capture does not guarantee a complete heap.</p></>;
+    </>;
 }
