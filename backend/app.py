@@ -41,7 +41,7 @@ if str(ROOT) not in sys.path:
 from trace_capture import capture  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, find_tools, tool_version  # noqa: E402
 import sandbox  # noqa: E402
-from backend import auth  # noqa: E402
+from backend import auth, errors, metrics  # noqa: E402
 from backend.db import Store  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
@@ -77,6 +77,13 @@ INVITE_TRIES_PER_MINUTE = int(os.environ.get("CODEVIZ_INVITE_TRIES_PER_MINUTE", 
 user_runs = auth.RateLimiter(RUNS_PER_MINUTE, 60)
 ip_runs = auth.RateLimiter(IP_RUNS_PER_MINUTE, 60)
 invite_tries = auth.RateLimiter(INVITE_TRIES_PER_MINUTE, 60)
+# Prometheus scrapes /api/metrics with "Authorization: Bearer <this>"; without it only localhost may read metrics.
+METRICS_TOKEN = os.environ.get("CODEVIZ_METRICS_TOKEN", "")
+RUN_LOG_DAYS = int(os.environ.get("CODEVIZ_RUN_LOG_DAYS", "90"))   # run log entries older than this are deleted
+# Shown in the page's privacy and terms notice: who runs this deployment and how to reach them.
+OPERATOR = os.environ.get("CODEVIZ_OPERATOR", "")
+CONTACT = os.environ.get("CODEVIZ_CONTACT", "")
+STARTED_AT = time.time()
 store = None    # backend.db.Store, set at startup in public mode
 signer = None   # backend.auth.Signer, set at startup in public mode
 BASELINE_PYTHON = (3, 12)   # traces (line numbers, steps) differ between Python versions
@@ -95,6 +102,7 @@ def allowed_origins():
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
 _waiting_lock = threading.Lock()
 _waiting = 0
+_running = 0   # runs holding a slot right now (for metrics)
 
 
 def take_slot():
@@ -276,10 +284,15 @@ async def lifespan(_app):
         log.addHandler(handler)
         log.setLevel(logging.INFO)
     self_check()
+    if errors.init(release=os.environ.get("CODEVIZ_RELEASE")):
+        log.info(json.dumps({"event": "error_reporting", "enabled": True}))
     if PUBLIC:
         global store, signer
         signer = auth.Signer(os.environ.get("CODEVIZ_SECRET_KEY", ""))   # raises (no start) without a strong key
         store = Store(DB_PATH)
+        removed = store.prune_runs(time.time() - RUN_LOG_DAYS * 86400)
+        if removed:
+            log.info(json.dumps({"event": "run_log_pruned", "removed": removed, "older_than_days": RUN_LOG_DAYS}))
         _app.state.token = None   # public mode signs people in with invite sessions, not the local token file
         yield
         return
@@ -319,6 +332,12 @@ async def guard(request: Request, call_next):
     """Reject requests that did not come from a local page. This is CSRF / DNS-rebinding defence.
     In public mode: only the public Host, only the public Origin, and a POST must say where it comes from."""
     host = urlsplit("//" + (request.headers.get("host") or "")).hostname  # drops the port, handles [::1]
+    if request.url.path == "/api/metrics":
+        # Never for browsers: a scraper with the metrics token, or someone on the server itself (no Origin).
+        bearer = request.headers.get("authorization", "")
+        by_token = bool(METRICS_TOKEN) and hmac.compare_digest(bearer.encode(), f"Bearer {METRICS_TOKEN}".encode())
+        local = host in LOCAL_HOSTS and request.headers.get("origin") is None and request.method == "GET"
+        return await call_next(request) if by_token or local else fail(404, "not_found", "Not found.")
     if PUBLIC:
         probe = request.method == "GET" and request.url.path in ("/api/health", "/api/ready") and host in LOCAL_HOSTS
         if host != urlsplit(PUBLIC_ORIGIN).hostname and not probe:   # probe: the container's own health check
@@ -394,6 +413,8 @@ async def unexpected_error(request: Request, exc: Exception):
     A traceback in a response would leak file paths and internals once this runs anywhere but your own machine."""
     rid = request_id_of(request)
     log.exception("Unhandled error on %s %s (request %s)", request.method, request.url.path, rid)
+    metrics.errors.inc(kind="internal_error")
+    errors.report(exc, request_id=rid, path=request.url.path, kind="internal_error")
     return fail(500, "internal_error", "Something went wrong on the server. Try again.", rid,
                 headers={"X-Request-Id": rid} if rid else None)
 
@@ -426,8 +447,10 @@ def redeem_invite(body: InviteRequest, request: Request):
     uid = store.redeem(body.code)
     if uid is None:
         log.warning(json.dumps({"event": "invite_rejected", "request_id": rid}))
+        metrics.invites_rejected.inc()
         return fail(403, "bad_invite", "That invite code is not valid, has expired or has no seats left.", rid)
     log.info(json.dumps({"event": "signed_up", "request_id": rid, "user": uid}))
+    metrics.signups.inc()
     response = JSONResponse({"mode": "invite", "user": public_user(store.get_user(uid))})
     response.set_cookie(auth.COOKIE, signer.sign(uid), max_age=auth.MAX_AGE, httponly=True, samesite="lax",
                         secure=PUBLIC_ORIGIN.startswith("https://"), path="/")
@@ -448,8 +471,10 @@ def over_limit(request, user, rid):
     for limiter, key, what in ((user_runs, user["id"], "runs per minute"), (ip_runs, client_address(request), "runs per minute from your network")):
         wait = limiter.hit(key)
         if wait:
+            metrics.refused.inc(reason="rate_limited")
             return fail(429, "rate_limited", f"Too many {what}. Try again in {wait} s.", rid, headers={"Retry-After": str(wait)})
     if store.runs_since(user["id"], time.time() - 86400) >= RUNS_PER_DAY:
+        metrics.refused.inc(reason="quota")
         return fail(429, "quota", f"You have used today's {RUNS_PER_DAY} runs. Try again tomorrow.", rid,
                     headers={"Retry-After": "3600"})
     return None
@@ -502,6 +527,49 @@ def ready():
     return JSONResponse(body, status_code=200 if body["ready"] else 503)
 
 
+def _user_counts():
+    if not (PUBLIC and store):
+        return None
+    users = store.list_users()
+    return [(("active",), sum(1 for u in users if not u["disabled"])), (("disabled",), sum(1 for u in users if u["disabled"]))]
+
+
+for _name, _help, _read, _labels in (
+        ("codeviz_runs_in_progress", "Runs holding a slot right now.", lambda: _running, ()),
+        ("codeviz_run_slots", "Runs that may be recorded at once (CODEVIZ_MAX_RUNS).", lambda: MAX_CONCURRENT_RUNS, ()),
+        ("codeviz_queue_waiting", "Requests waiting for a free slot.", lambda: _waiting, ()),
+        ("codeviz_queue_capacity", "Requests allowed to wait (CODEVIZ_MAX_QUEUE).", lambda: MAX_QUEUE, ()),
+        ("codeviz_free_disk_bytes", "Free space where run folders are written.", free_disk_bytes, ()),
+        ("codeviz_min_free_disk_bytes", "Below this free space runs are refused (CODEVIZ_MIN_FREE_MB).", lambda: MIN_FREE_BYTES, ()),
+        ("codeviz_data_free_disk_bytes", "Free space where the database and its backups live (public mode).",
+         lambda: shutil.disk_usage(os.path.dirname(DB_PATH)).free if PUBLIC else None, ()),
+        ("codeviz_sandbox_active", "1 when user programs run inside the bubblewrap sandbox.",
+         lambda: 1 if sandbox.status()["active"] else 0, ()),
+        ("codeviz_cache_bytes", "Bytes held by the result cache.", lambda: cache.size, ()),
+        ("codeviz_cache_entries", "Recordings held by the result cache.", lambda: len(cache.items), ()),
+        ("codeviz_users", "Accounts in the database (public mode).", _user_counts, ("state",)),
+        ("codeviz_start_time_seconds", "When this server process started (unix time).", lambda: STARTED_AT, ()),
+        ("codeviz_info", "Constant 1, labelled with the runtime this server records with.",
+         lambda: [((sys.version.split()[0], "1" if PUBLIC else "0"), 1)], ("python", "public"))):
+    metrics.registry.gauge(_name, _help, _read, _labels)
+
+
+@app.get("/api/about")
+def about():
+    """Facts for the page's privacy and terms notice, taken from this server's own settings."""
+    return {"public": PUBLIC, "operator": OPERATOR, "contact": CONTACT, "run_log_days": RUN_LOG_DAYS,
+            "error_reporting": errors.enabled(), "sandbox": sandbox.status()["active"],
+            "cache_minutes": round(cache.ttl / 60) if cache.max_bytes > 0 else 0,
+            "limits": {"runs_per_minute": RUNS_PER_MINUTE, "runs_per_day": RUNS_PER_DAY,
+                       "time_limit_seconds": 10, "source_bytes": 65536}}
+
+
+@app.get("/api/metrics")
+def metrics_endpoint():
+    """Prometheus text format. Reachable only with CODEVIZ_METRICS_TOKEN or from the server itself (see guard)."""
+    return Response(metrics.registry.render(), media_type=metrics.CONTENT_TYPE, headers={"Cache-Control": "no-store"})
+
+
 def title_of(stem: str) -> str:
     return stem.replace("_", " ")
 
@@ -536,6 +604,7 @@ def trace(req: TraceRequest, request: Request):
     user = getattr(request.state, "user", None) if PUBLIC else None
     if PUBLIC:
         if user is None:
+            metrics.refused.inc(reason="signed_out")
             return fail(401, "signed_out", "Sign in with your invite code to run programs.", rid)
         refused = over_limit(request, user, rid)
         if refused is not None:
@@ -548,15 +617,21 @@ def trace(req: TraceRequest, request: Request):
                              "user": user["id"] if user else None}))
         if user:
             store.record_run(user["id"], req.language, "cached", 0.0)
+        metrics.runs.inc(language=req.language, status=final_fields(body).get("status", "unknown"), cache="hit")
         return Response(body, media_type="application/json", headers={"Cache-Control": "no-store", "X-Codeviz-Cache": "hit"})
     if free_disk_bytes() < MIN_FREE_BYTES:
         log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "low_disk"}))
+        metrics.refused.inc(reason="low_disk")
         return fail(503, "low_disk", "The server is low on disk space and cannot record runs right now. Try again later.",
                     rid, headers={"Retry-After": "60"})
     if not take_slot():
         log.warning(json.dumps({"event": "refused", "request_id": rid, "reason": "busy", "waiting": _waiting}))
+        metrics.refused.inc(reason="busy")
         return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.",
                     rid, headers={"Retry-After": "2"})
+    global _running
+    with _waiting_lock:
+        _running += 1
     try:
         started = time.perf_counter()
         try:
@@ -565,25 +640,33 @@ def trace(req: TraceRequest, request: Request):
             else:
                 result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled)
         except ValueError as exc:  # size limits checked in bytes by the launchers
+            metrics.refused.inc(reason="too_large")
             return fail(413, "too_large", str(exc), rid)
         except sandbox.SandboxUnavailable:
             log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "sandbox_unavailable"}))
+            metrics.refused.inc(reason="sandbox_unavailable")
             return fail(503, "sandbox_unavailable", "The server cannot isolate programs right now, so it is not running them.",
                         rid, headers={"Retry-After": "60"})
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
             log.exception("Tracer failed (language=%s, request %s)", req.language, rid)
+            metrics.errors.inc(kind="tracer_failed")
+            errors.report(exc, request_id=rid, path="/api/trace", kind="tracer_failed", language=req.language)
             return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.", rid)
         captured = time.perf_counter()
         # json.dumps directly: returning the dict would make FastAPI walk all ~100k values first.
         body = result if isinstance(result, str) else json.dumps(result, ensure_ascii=True, allow_nan=False)
         encoded = time.perf_counter()
     finally:
+        with _waiting_lock:
+            _running -= 1
         _slots.release()
     final = final_fields(result)
     stored = bool(key) and cache.cacheable_result(final)
     if stored:
         cache.put(key, body)
     capture_ms, encode_ms = (captured - started) * 1000, (encoded - captured) * 1000
+    metrics.runs.inc(language=req.language, status=final.get("status", "unknown"), cache="miss")
+    metrics.run_seconds.observe(capture_ms / 1000, language=req.language)
     if user:
         store.record_run(user["id"], req.language, final.get("status"), round(capture_ms, 1))
     log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "status": final.get("status"),

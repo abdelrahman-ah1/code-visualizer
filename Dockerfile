@@ -31,7 +31,7 @@ RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r bac
 ENV PATH=/opt/venv/bin:$PATH
 # Only what the server runs: the tracers, the backend and the example programs it lists.
 COPY worker.py trace_capture.py cpp_trace.py cpp_gdb_worker.py sandbox.py ./
-COPY backend/__init__.py backend/app.py backend/auth.py backend/db.py backend/admin.py backend/
+COPY backend/*.py backend/
 COPY backend/examples backend/examples
 COPY backend/cpp_examples backend/cpp_examples
 COPY fixtures fixtures
@@ -52,4 +52,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4).status == 200 else 1)"
 # One process: run slots, the result cache and rate limits live in its memory (several runs still go in parallel
 # through FastAPI's thread pool, up to CODEVIZ_MAX_RUNS). Scaling out is phase 4 of the deployment plan.
-CMD ["python", "-m", "uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--log-level", "warning"]
+# No access log: client addresses are not written anywhere (the privacy notice promises this).
+CMD ["python", "-m", "uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log", "--log-level", "warning"]

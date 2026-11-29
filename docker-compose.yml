@@ -23,6 +23,7 @@ services:
       CODEVIZ_PUBLIC_ORIGIN: ${CODEVIZ_PUBLIC_ORIGIN:-https://${CODEVIZ_DOMAIN:?set CODEVIZ_DOMAIN in .env}}
       CODEVIZ_SECRET_KEY: ${CODEVIZ_SECRET_KEY:?set CODEVIZ_SECRET_KEY in .env}
       CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
+      CODEVIZ_METRICS_TOKEN: ${CODEVIZ_METRICS_TOKEN:-}
     # Not published: only Caddy reaches it, over the compose network.
     expose: ["8000"]
     volumes:
@@ -45,7 +46,57 @@ services:
       - systempaths=unconfined
       - no-new-privileges=true
 
+  # Daily, integrity-checked copies of the database in the data volume (/data/backups, newest 14 kept), and deletion
+  # of run log entries older than CODEVIZ_RUN_LOG_DAYS. Copy /data/backups off the server too (DEPLOY.md).
+  backup:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    command: ["python", "-m", "backend.admin", "--as", "backup-service", "backup", "/data/backups",
+              "--keep", "14", "--every-hours", "24", "--prune-days", "${CODEVIZ_RUN_LOG_DAYS:-90}"]
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges=true]
+    healthcheck: { disable: true }   # the image's check is for the web server, which this container does not run
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Optional monitoring: docker compose --profile monitoring up -d
+  # UIs on the server's localhost only: ssh -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 you@server
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      CODEVIZ_METRICS_TOKEN: ${CODEVIZ_METRICS_TOKEN:-}
+    # Prometheus reads the scrape token from a file; write it from the environment, refuse to start without one.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - '[ -n "$$CODEVIZ_METRICS_TOKEN" ] || { echo "set CODEVIZ_METRICS_TOKEN in .env"; exit 1; };
+         printf %s "$$CODEVIZ_METRICS_TOKEN" > /tmp/metrics_token &&
+         exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+         --storage.tsdb.retention.time=30d'
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on: [api, alertmanager]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    volumes:
+      - ./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+
 volumes:
   caddy_data:
   caddy_config:
   data:
+  prometheus_data:
+  alertmanager_data:

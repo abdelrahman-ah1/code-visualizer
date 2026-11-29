@@ -1,0 +1,24 @@
+# Where alerts go. Out of the box they are only listed in the Alertmanager UI (port 9093 on the server's localhost).
+# Uncomment ONE receiver below, fill it in, set `receiver:` to its name, then: docker compose --profile monitoring restart alertmanager
+route:
+  receiver: ui-only
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 4h
+
+receivers:
+  - name: ui-only
+
+  # - name: email
+  #   email_configs:
+  #     - to: you@example.org
+  #       from: alerts@example.org
+  #       smarthost: smtp.example.org:587
+  #       auth_username: alerts@example.org
+  #       auth_password: change-me
+
+  # - name: chat-webhook          # Slack, Discord (append /slack), Mattermost and most chat tools accept this
+  #   slack_configs:
+  #     - api_url: https://hooks.slack.com/services/T000/B000/XXXX
+  #       channel: "#codeviz"
+  #       send_resolved: true

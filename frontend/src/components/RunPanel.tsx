@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CodeEditor } from './CodeEditor';
 import { Info } from './Info';
+import { Privacy } from './Privacy';
 
 // M4: paste code, run it through the backend, get a trace back. Locally the backend is
 // http://127.0.0.1:8000, reached through the dev server's /api proxy (see vite.config.ts), so
@@ -34,6 +35,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   const [running, setRunning] = useState(false), [message, setMessage] = useState(''), [info, setInfo] = useState<RunInfo | null>(null);
   const controller = useRef<AbortController | null>(null), runId = useRef(0);
 
+  const [privacy, setPrivacy] = useState(false);
   const [invite, setInvite] = useState(''), [inviteMessage, setInviteMessage] = useState(''), [signingIn, setSigningIn] = useState(false);
   const check = useCallback(async () => {
     setBackend({ state: 'checking' });
@@ -105,7 +107,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     {backend.state === 'signin' && <form className="invite-form" data-testid="invite-form" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
       <label className="example-label">Invite code<input aria-label="Invite code" value={invite} maxLength={200} autoComplete="off" spellCheck={false} onChange={(e) => setInvite(e.target.value)}/></label>
       <button type="submit" className="primary" disabled={signingIn || !invite.trim()}>{signingIn ? 'Signing in...' : 'Sign in'}</button>
-      <span className="hint">Running code needs an invite for now. Opening saved recordings works without one.</span>
+      <span className="hint">Running code needs an invite for now. Opening saved recordings works without one. By signing in you accept the <button type="button" className="link-button" onClick={() => setPrivacy(true)}>privacy and terms</button>.</span>
       {inviteMessage && <p className="error" role="alert" data-testid="invite-error">{inviteMessage}</p>}
     </form>}
     <div className="run-bar">
@@ -127,7 +129,8 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     {info && !message && <p className="hint" data-testid="run-info">Recorded {(info.bytes / 1e6).toFixed(2)} MB in {Math.round(info.roundTripMs)} ms{info.serverMs !== null ? `, of which ${Math.round(info.serverMs)} ms on the backend` : ''}.</p>}
     {backend.state === 'offline' && <div className="offline-help" data-testid="offline-help"><b>Backend not running.</b> Opening saved recordings below still works. To run code, open a second terminal in the repository folder:<pre>{`pip install -r backend/requirements.txt\npython -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`}</pre><button type="button" onClick={() => void check()}>Check again</button></div>}
     {isPublic
-      ? <p className="hint">Programs run in an isolated sandbox on the server, with no network and no access to other files. <Info label="About running on the server">Your code is sent to this server, run once (C++: twice, the second time for the memory check) and the recording is sent back. The server logs that a run happened, its language, result and duration, but not your code.</Info></p>
+      ? <p className="hint">Programs run in an isolated sandbox on the server, with no network and no access to other files. <Info label="About running on the server">Your code is sent to this server, run once (C++: twice, the second time for the memory check) and the recording is sent back. The server logs that a run happened, its language, result and duration, but not your code.</Info> <button type="button" className="link-button" onClick={() => setPrivacy(true)}>Privacy and terms</button></p>
       : <p className="hint">Run only programs you trust. <Info label="Why only trusted programs">On Linux with bubblewrap the backend runs them in a sandbox; otherwise they run as you and can read your files and use the network. Nothing is sent anywhere except to the backend on this computer.</Info></p>}
+    {privacy && <Privacy onClose={() => setPrivacy(false)}/>}
   </section>;
 }

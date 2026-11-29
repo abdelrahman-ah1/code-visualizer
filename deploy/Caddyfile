@@ -15,6 +15,11 @@ header {
 	-Server
 }
 
+# Metrics are for Prometheus on the internal network only, never for the internet.
+handle /api/metrics {
+	respond 404
+}
+
 handle /api/* {
 	# Caddy does not trust an incoming X-Forwarded-For, so the last entry it sends is the real client address
 	# (the backend reads it with CODEVIZ_TRUST_PROXY=1).

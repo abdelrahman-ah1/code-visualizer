@@ -34,6 +34,15 @@ python -m backend.admin user disable 12
 
 The page asks for the invite code when `/api/health` says `"public": true` and the visitor is not signed in; saved recordings still open without one. Rate limits are kept in memory, per server process (the multi-server setup in the deployment plan moves them to Redis).
 
+## Operations endpoints
+
+| Request | Answer |
+|---|---|
+| `GET /api/metrics` | Prometheus text format: runs (by language, status, cache), run durations, refusals (by reason), errors, queue, disk, sandbox, cache, users. Only with `Authorization: Bearer $CODEVIZ_METRICS_TOKEN`, or from localhost without an `Origin` header; everyone else gets 404 |
+| `GET /api/about` | Facts for the privacy notice: `{operator, contact, run_log_days, cache_minutes, error_reporting, sandbox, limits}` |
+
+`CODEVIZ_SENTRY_DSN` turns on error reports to Sentry or GlitchTip (`backend/errors.py`): only the exception, stack trace, request id, path and language; never programs, bodies, cookies, headers or local variables. The admin CLI also has `activity`, `audit`, `user delete` and `backup` (see `DEPLOY.md`).
+
 ## Sandbox
 
 On Linux, every process that runs user code (the Python worker, g++, gdb with the traced program, the sanitizer run, even `gdb --version`) is started inside [bubblewrap](https://github.com/containers/bubblewrap) by `sandbox.py`. Inside, a program sees the system's `/usr` read-only, its own work folder read-write, the one tracer script it runs read-only, and a private `/proc`, `/dev` and 16 MiB `/tmp`. It has no network, cannot see other processes, has no capabilities and runs as uid 65534. It cannot see `/home`, `/root`, the repository or the session token, and the sandbox's own root is read-only. The launchers' CPU, memory and file-size limits still apply, and on timeout everything inside is killed. Cost: about 15 ms per Python run.

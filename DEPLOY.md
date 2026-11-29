@@ -58,11 +58,62 @@ It checks health, that the sandbox is active, the security headers, that signed-
 |---|---|
 | Logs (one JSON line per run, with request id, user, status, timings) | `docker compose logs -f api` |
 | Update to the latest code | `git pull && docker compose up -d --build` then the smoke test |
-| Back up invites, users and the run log | `docker compose exec api python3 -c "import sqlite3; s=sqlite3.connect('/data/codeviz.db'); d=sqlite3.connect('/data/backup.db'); s.backup(d)"` then `docker compose cp api:/data/backup.db ./codeviz-$(date +%F).db` |
-| Restart | `docker compose restart api` |
+| Who ran how much (spot abuse: many runs, many timeouts) | `docker compose exec api python -m backend.admin activity --days 1` |
+| What admins changed | `docker compose exec api python -m backend.admin audit` |
+| Delete an account and its run log (a deletion request) | `docker compose exec api python -m backend.admin user delete 12` |
 | Readiness (disk, queue, sandbox) | `docker compose exec api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/ready').read().decode())"` |
+| Metrics, by hand | `docker compose exec api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/metrics').read().decode())"` |
 
-The `data` volume holds the SQLite database; `caddy_data` holds the certificates. Program source is never stored.
+Admin commands record who ran them in the audit log; pass `--as yourname` (or set `CODEVIZ_ADMIN`) when several people administer the server.
+
+### Backups
+
+The `backup` service copies the database every 24 hours into `/data/backups` (in the `data` volume), checks each copy with SQLite's integrity check, keeps the newest 14, and deletes run log entries older than `CODEVIZ_RUN_LOG_DAYS`. Backups on the same disk do not survive losing the server, so copy them off it regularly:
+
+```sh
+docker compose cp backup:/data/backups ./codeviz-backups      # then move them somewhere safe
+docker compose exec backup python -m backend.admin backup /data/backups --keep 14   # one extra backup now
+```
+
+To restore one (it is checked first, and written through SQLite so nothing is copied over the live file by hand):
+
+```sh
+docker compose stop api
+docker compose run --rm --no-deps backup python -m backend.admin restore /data/backups/codeviz-YYYYMMDD-HHMMSS.db --yes
+docker compose up -d
+```
+
+For a backup kept off the server, add `-v ./codeviz-YYYYMMDD-HHMMSS.db:/restore.db:ro` after `--no-deps` and restore `/restore.db`.
+
+### Monitoring and alerts (optional)
+
+```sh
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"    # paste as CODEVIZ_METRICS_TOKEN in .env
+docker compose --profile monitoring up -d
+ssh -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 you@server     # Prometheus and Alertmanager UIs, on your machine
+```
+
+Prometheus scrapes `/api/metrics` with the token (the endpoint is never reachable from the internet: Caddy answers 404 and the backend requires the token or localhost). Rules in `deploy/monitoring/alerts.yml`:
+
+| Alert | Fires when |
+|---|---|
+| `CodevizApiDown` | the backend has not answered for 2 minutes |
+| `CodevizSandboxInactive` | user programs are not sandboxed (public mode then refuses every run) |
+| `CodevizRefusingRunsLowDisk`, `CodevizRunDiskLow`, `CodevizDataDiskLow` | runs refused for disk space, the run folder close to the threshold, under 1 GiB left for the database and backups |
+| `CodevizQueueSaturated` | the waiting room is 80% full, or more than 10 busy refusals in 10 minutes |
+| `CodevizServerErrors` | more than 3 server-side failures in 10 minutes |
+| `CodevizTracerFailing` | more than 20% of recent runs ended with a tracer failure |
+| `CodevizRestarting` | the backend restarted more than twice in 30 minutes |
+
+Alerts appear in the Alertmanager UI. To be notified, uncomment an email or chat receiver in `deploy/monitoring/alertmanager.yml` and `docker compose --profile monitoring restart alertmanager`. Useful metrics: `codeviz_runs_total` (by language, status, cache), `codeviz_run_duration_seconds`, `codeviz_refused_total` (by reason), `codeviz_errors_total`, `codeviz_queue_waiting`, `codeviz_free_disk_bytes`, `codeviz_users`.
+
+### Error reports (optional)
+
+Set `CODEVIZ_SENTRY_DSN` to a Sentry or self-hosted GlitchTip project and restart api. Only server failures are reported: the exception, stack trace, request id, path and language. Programs, request bodies, cookies, headers, addresses and local variables are never sent (`backend/errors.py`).
+
+### Privacy notice
+
+The page shows a "Privacy and terms" notice built from this server's settings: set `CODEVIZ_OPERATOR` and `CODEVIZ_CONTACT` in `.env`. It states what is kept (an account number, the sign-in cookie, the run log for `CODEVIZ_RUN_LOG_DAYS` days), what is not (programs, addresses), and the rules of use. Have someone responsible for your institution's data protection review it before you open the service.
 
 ## 6. Settings
 
@@ -76,6 +127,10 @@ All in `.env` (see `.env.example`); full list and meanings in `backend/README.md
 | `CODEVIZ_MAX_QUEUE`, `CODEVIZ_QUEUE_WAIT` | 8, 3 s | Waiting room before 429 |
 | `CODEVIZ_RUNS_PER_MINUTE`, `CODEVIZ_IP_RUNS_PER_MINUTE`, `CODEVIZ_RUNS_PER_DAY` | 20, 60, 500 | Per user, per address, per user per day |
 | `CODEVIZ_CACHE_MB` | 64 | Result cache for repeated identical runs |
+| `CODEVIZ_OPERATOR`, `CODEVIZ_CONTACT` | empty | Shown in the privacy and terms notice |
+| `CODEVIZ_RUN_LOG_DAYS` | 90 | Run log entries older than this are deleted (at start-up and by the backup service) |
+| `CODEVIZ_METRICS_TOKEN` | empty | Lets Prometheus read `/api/metrics` |
+| `CODEVIZ_SENTRY_DSN` | empty | Error reports to Sentry or GlitchTip |
 
 ## 7. Hardening: what is relaxed and why
 
@@ -99,4 +154,4 @@ Follow-ups, in order of value:
 
 - One api process: run slots, the result cache and rate limits live in its memory. Scaling to several runner machines is phase 4 of the deployment plan (Redis queue, shared limits).
 - Accounts are invite codes only; sign-in with GitHub or Google comes later.
-- No metrics endpoint or alerting yet (phase 6). Watch `docker compose logs api` and the disk.
+- Monitoring covers the service itself, not the host (CPU, memory, host disk). Add node_exporter to Prometheus if you need those.

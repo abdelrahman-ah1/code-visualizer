@@ -1,0 +1,69 @@
+# Alert rules for Code Visualizer. Thresholds suit a small invite-only server; adjust to your traffic.
+groups:
+  - name: codeviz
+    rules:
+      - alert: CodevizApiDown
+        expr: up{job="codeviz-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: The backend has not answered metrics scrapes for 2 minutes.
+          action: "docker compose ps; docker compose logs --tail 100 api"
+
+      - alert: CodevizSandboxInactive
+        expr: codeviz_sandbox_active == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: User programs are not sandboxed (in public mode every run is being refused).
+          action: "Check user namespaces on the host (DEPLOY.md, section 1) and docker compose logs api."
+
+      - alert: CodevizRefusingRunsLowDisk
+        expr: increase(codeviz_refused_total{reason="low_disk"}[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Runs are refused because the run folder (/tmp) is almost full.
+
+      - alert: CodevizRunDiskLow
+        expr: codeviz_free_disk_bytes < 2 * codeviz_min_free_disk_bytes
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Free space for run folders is {{ $value | humanize1024 }}B, close to the refusal threshold."
+
+      - alert: CodevizDataDiskLow
+        expr: codeviz_data_free_disk_bytes < 1024 * 1024 * 1024
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Less than 1 GiB free for the database and backups ({{ $value | humanize1024 }}B)."
+          action: "Delete old backups or grow the disk; copy backups off the server."
+
+      - alert: CodevizQueueSaturated
+        expr: codeviz_queue_waiting >= 0.8 * codeviz_queue_capacity or increase(codeviz_refused_total{reason="busy"}[10m]) > 10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: The server is turning people away as busy. Raise CODEVIZ_MAX_RUNS (if CPU allows) or add capacity.
+
+      - alert: CodevizServerErrors
+        expr: increase(codeviz_errors_total[10m]) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} server-side failures in 10 minutes ({{ $labels.kind }})."
+          action: "docker compose logs api | grep -i error (match the request_id), or the error tracker."
+
+      - alert: CodevizTracerFailing
+        expr: |
+          sum(increase(codeviz_runs_total{status="worker_error"}[15m]))
+            / clamp_min(sum(increase(codeviz_runs_total{cache="miss"}[15m])), 1) > 0.2
+          and sum(increase(codeviz_runs_total{cache="miss"}[15m])) >= 10
+        labels: { severity: warning }
+        annotations:
+          summary: More than 20% of recent runs ended with a tracer failure (worker_error).
+
+      - alert: CodevizRestarting
+        expr: changes(codeviz_start_time_seconds[30m]) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: The backend restarted more than twice in 30 minutes.

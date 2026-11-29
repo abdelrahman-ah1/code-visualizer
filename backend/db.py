@@ -8,11 +8,12 @@ be atomic (redeeming an invite) run in one IMMEDIATE transaction. The schema is 
 Postgres later means reimplementing this module's functions, nothing else.
 """
 import hashlib
+import os
+from pathlib import Path
 import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
-from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS invites (
@@ -40,6 +41,15 @@ CREATE TABLE IF NOT EXISTS runs (
     ms REAL
 );
 CREATE INDEX IF NOT EXISTS runs_by_user_time ON runs(user_id, at);
+CREATE INDEX IF NOT EXISTS runs_by_time ON runs(at);
+CREATE TABLE IF NOT EXISTS admin_actions (
+    id INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -122,6 +132,15 @@ class Store:
                 "SELECT u.id, u.invite_id, u.label, u.disabled, u.created_at, "
                 "(SELECT COUNT(*) FROM runs r WHERE r.user_id = u.id) AS runs FROM users u ORDER BY u.id")]
 
+    def delete_user(self, user_id):
+        """Remove a user and their run log for good (a deletion request). Returns False if there was no such user."""
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("DELETE FROM runs WHERE user_id = ?", (user_id,))
+            gone = con.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount == 1
+            con.execute("COMMIT")
+            return gone
+
     def set_disabled(self, user_id, disabled=True):
         with self.connect() as con:
             return con.execute("UPDATE users SET disabled = ? WHERE id = ?", (1 if disabled else 0, user_id)).rowcount == 1
@@ -135,3 +154,61 @@ class Store:
     def runs_since(self, user_id, since):
         with self.connect() as con:
             return con.execute("SELECT COUNT(*) FROM runs WHERE user_id = ? AND at >= ?", (user_id, since)).fetchone()[0]
+
+    def prune_runs(self, before):
+        """Delete run log entries older than `before` (unix time). Returns how many were removed."""
+        with self.connect() as con:
+            return con.execute("DELETE FROM runs WHERE at < ?", (before,)).rowcount
+
+    def activity(self, since):
+        """Per-user run counts since `since`, busiest first: for spotting abuse (many timeouts, many runs)."""
+        with self.connect() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT r.user_id, u.label, u.disabled, COUNT(*) AS runs, "
+                "SUM(r.status = 'timeout') AS timeouts, SUM(r.status IN ('error', 'worker_error')) AS errors, "
+                "ROUND(SUM(COALESCE(r.ms, 0)) / 1000.0, 1) AS seconds, MAX(r.at) AS last_run "
+                "FROM runs r JOIN users u ON u.id = r.user_id WHERE r.at >= ? "
+                "GROUP BY r.user_id ORDER BY runs DESC", (since,))]
+
+    # ---- admin audit log ----
+    def log_action(self, actor, action, target="", detail=""):
+        with self.connect() as con:
+            con.execute("INSERT INTO admin_actions (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
+                        (time.time(), actor, action, str(target), detail))
+
+    def actions(self, limit=50):
+        with self.connect() as con:
+            return [dict(r) for r in con.execute("SELECT * FROM admin_actions ORDER BY id DESC LIMIT ?", (limit,))]
+
+    # ---- backups ----
+    def backup(self, folder, keep=14):
+        """Copy the database into `folder` with SQLite's online backup (safe while the server writes), check the copy,
+        and keep only the newest `keep` backups. Returns the new file's path."""
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / time.strftime("codeviz-%Y%m%d-%H%M%S.db")
+        partial = target.with_suffix(".partial")
+        with self.connect() as con:
+            dest = sqlite3.connect(partial)
+            try:
+                con.backup(dest)
+                if dest.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise RuntimeError("backup failed its integrity check")
+            finally:
+                dest.close()
+        os.replace(partial, target)   # a backup file only appears once it is complete and checked
+        for old in sorted(folder.glob("codeviz-*.db"))[:-keep] if keep > 0 else []:
+            old.unlink()
+        return target
+
+    def restore(self, backup_file):
+        """Replace this database's contents with a backup, through SQLite's backup API (so its journal files stay
+        consistent: no files are copied or deleted by hand). The backup is checked first. Stop the server before."""
+        src = sqlite3.connect(f"file:{Path(backup_file).resolve()}?mode=ro", uri=True)
+        try:
+            if src.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise RuntimeError("the backup failed its integrity check; nothing was changed")
+            with self.connect() as con:
+                src.backup(con)
+        finally:
+            src.close()

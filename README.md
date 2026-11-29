@@ -34,7 +34,7 @@ Replay happens entirely in the browser from saved snapshots. Stepping back never
 - **Details tabs**: Heap, Call stack, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
 - **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
 
-**Deploying for other people:** see `DEPLOY.md` (Docker Compose: Caddy for HTTPS + the sandboxed backend, invite-only sign-in, smoke test).
+**Deploying for other people:** see `DEPLOY.md` (Docker Compose: Caddy for HTTPS + the sandboxed backend, invite-only sign-in, smoke test, daily backups, optional Prometheus alerts and error reports, a privacy notice).
 
 ## Quick start
 
