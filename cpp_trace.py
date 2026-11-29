@@ -121,12 +121,29 @@ def find_tools():
     return gdb, gpp
 
 
+VERSION_FILE_BYTES = 1024 * 1024
+
+
 def tool_version(cmd, env=None):
+    """First version number printed by `cmd --version`, or "unknown".
+
+    CODEVIZ_GDB can name any program, so this gets the same guards as a real run: its own process
+    group (killed as a whole, so no child outlives it), a CPU and file-size limit, and an empty
+    temporary working folder. A plain subprocess.run with a timeout kills only the direct child.
+    """
+    proc = None
     try:
-        out = subprocess.run([cmd, "--version"], capture_output=True, text=True, timeout=3, env=env).stdout
+        with tempfile.TemporaryDirectory(prefix="codeviz-ver-") as folder:
+            proc = subprocess.Popen([cmd, "--version"], cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                    preexec_fn=limiter(3, file_bytes=VERSION_FILE_BYTES))
+            try:
+                out, _ = proc.communicate(timeout=3)
+            finally:
+                kill_group(proc)
         m = re.search(r"(\d+\.\d+(?:\.\d+)?)", out.splitlines()[0]) if out else None
         return m.group(1) if m else "unknown"
-    except (OSError, subprocess.SubprocessError, IndexError):
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         return "unknown"
 
 

@@ -9,6 +9,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shutil
 import stat
 import sys
 import tempfile
@@ -760,10 +761,15 @@ class RunIsolation(unittest.TestCase):
 class BrokenTracer(unittest.TestCase):
     """A fake gdb that misbehaves. The launcher must still return a clear, well-formed result."""
 
-    def fake_gdb(self, body):
+    def fake_gdb(self, body, version_body='echo "GNU gdb (fake) 1.0"; exit 0'):
         folder = tempfile.mkdtemp(prefix="fakegdb-")
+        self.addCleanup(shutil.rmtree, folder, True)
         path = Path(folder) / "gdb"
-        path.write_text("#!/bin/sh\n" + body + "\n")
+        # The launcher also runs `gdb --version`, before CODEVIZ_DIR exists. Answer that separately, and
+        # stop (`:?`) rather than let an empty CODEVIZ_DIR turn "$CODEVIZ_DIR/x" into a file at /.
+        path.write_text("#!/bin/sh\n"
+                        'if [ "$1" = "--version" ]; then ' + version_body + '; fi\n'
+                        ': "${CODEVIZ_DIR:?CODEVIZ_DIR is not set}"\n' + body + "\n")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
         return str(path)
 
@@ -806,6 +812,22 @@ class BrokenTracer(unittest.TestCase):
         self.assertIn(r["status"], ("output_limit", "worker_error", "timeout"))
         self.assertLess(time.time() - t0, 8)
         json.dumps(r, allow_nan=False)
+
+    def test_version_check_cannot_flood_or_outlive_its_time(self):
+        # `gdb --version` runs whatever CODEVIZ_GDB names. A program that floods a file from a background
+        # child must be stopped as a group, and the file must stay under the file-size limit.
+        scratch = tempfile.mkdtemp(prefix="flood-")
+        self.addCleanup(shutil.rmtree, scratch, True)
+        out = Path(scratch) / "flood.txt"
+        gdb = self.fake_gdb("exit 0", version_body='(yes > "%s" &); sleep 30' % out)
+        t0 = time.time()
+        self.assertEqual(cpp_trace.tool_version(gdb, cpp_trace.child_env()), "unknown")
+        self.assertLess(time.time() - t0, 8)
+        size = out.stat().st_size if out.exists() else 0
+        time.sleep(0.5)                                         # nothing may still be writing
+        after = out.stat().st_size if out.exists() else 0
+        self.assertEqual(size, after)
+        self.assertLessEqual(after, cpp_trace.VERSION_FILE_BYTES)
 
     def test_toolchain_missing(self):
         old = os.environ.get("PATH"), os.environ.get("CODEVIZ_GDB"), os.environ.get("CODEVIZ_GPP")
