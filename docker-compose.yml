@@ -1,6 +1,27 @@
-# Production stack for an invite-only deployment on one Linux server. See DEPLOY.md.
+# Production stack for an invite-only deployment. See DEPLOY.md.
 #   cp .env.example .env   # then edit it
 #   docker compose up -d --build
+#   docker compose up -d --scale runner=3      # more recording capacity on this machine
+# The API never runs user code: it queues each run in Redis, and runners record it in the sandbox. Runners on other
+# machines join with docker-compose.runner.yml.
+x-runner-limits: &runner-limits
+  read_only: true
+  tmpfs:
+    - /tmp:size=1g,mode=1777,exec  # each run's work folder (exec: compiled C++ runs from it); files capped at 16 MiB
+  cap_drop: [ALL]
+  pids_limit: 512
+  mem_limit: 4g
+  init: true
+  # bubblewrap needs to create user namespaces (blocked by Docker's default seccomp and AppArmor profiles) and to
+  # mount a fresh /proc for each program (blocked while Docker masks parts of /proc). These lines relax the runner
+  # container's own filters, not the sandbox around user code (namespaces, no network, uid 65534, no capabilities).
+  # Only runners need them. Trade-offs and the tighter follow-ups are in DEPLOY.md, "Hardening".
+  security_opt:
+    - seccomp=unconfined
+    - apparmor=unconfined
+    - systempaths=unconfined
+    - no-new-privileges=true
+
 services:
   web:
     build: { context: ., target: web }
@@ -22,29 +43,57 @@ services:
       # The address people type. Override only when it is not https on the default port (e.g. a staging port).
       CODEVIZ_PUBLIC_ORIGIN: ${CODEVIZ_PUBLIC_ORIGIN:-https://${CODEVIZ_DOMAIN:?set CODEVIZ_DOMAIN in .env}}
       CODEVIZ_SECRET_KEY: ${CODEVIZ_SECRET_KEY:?set CODEVIZ_SECRET_KEY in .env}
-      CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
       CODEVIZ_METRICS_TOKEN: ${CODEVIZ_METRICS_TOKEN:-}
+      CODEVIZ_REDIS_URL: redis://:${CODEVIZ_REDIS_PASSWORD:?set CODEVIZ_REDIS_PASSWORD in .env}@redis:6379/0
     # Not published: only Caddy reaches it, over the compose network.
     expose: ["8000"]
     volumes:
       - data:/data              # invites, users, run log (SQLite)
-    # The container itself is locked down; user programs are further isolated inside it by bubblewrap.
+    # Runs no user code, so Docker's default seccomp and AppArmor profiles stay on.
     read_only: true
-    tmpfs:
-      - /tmp:size=1g,mode=1777,exec  # each run's work folder (exec: compiled C++ runs from it); recordings are capped at 16 MiB per file
+    tmpfs: [/tmp:size=64m]
     cap_drop: [ALL]
-    pids_limit: 512
-    mem_limit: 4g
+    pids_limit: 256
+    mem_limit: 1g
     init: true
-    # bubblewrap needs to create user namespaces (blocked by Docker's default seccomp and AppArmor profiles) and to
-    # mount a fresh /proc for each program (blocked while Docker masks parts of /proc). These lines relax the
-    # container's own filters, not the sandbox around user code (namespaces, no network, uid 65534, no capabilities).
-    # Trade-offs and the tighter follow-ups are in DEPLOY.md, "Hardening".
-    security_opt:
-      - seccomp=unconfined
-      - apparmor=unconfined
-      - systempaths=unconfined
-      - no-new-privileges=true
+    security_opt: [no-new-privileges=true]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  runner:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    command: ["python", "-m", "backend.runner"]
+    environment:
+      CODEVIZ_REDIS_URL: redis://:${CODEVIZ_REDIS_PASSWORD:?set CODEVIZ_REDIS_PASSWORD in .env}@redis:6379/0
+      CODEVIZ_RUNNER_CONCURRENCY: ${CODEVIZ_RUNNER_CONCURRENCY:-}
+      CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
+      CODEVIZ_SENTRY_DSN: ${CODEVIZ_SENTRY_DSN:-}
+    healthcheck: { disable: true }   # no web server here; /api/ready and the codeviz_runners metric show live runners
+    stop_grace_period: 45s           # on stop, running recordings finish before the runner leaves
+    <<: *runner-limits
+    depends_on:
+      redis: { condition: service_healthy }
+
+  # Job queue, shared result cache and rate limits. In memory only: nothing in it needs to survive a restart.
+  # volatile-lru: under memory pressure only expiring keys (cache, replies, heartbeats) go, never queued jobs.
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${CODEVIZ_REDIS_PASSWORD:?set CODEVIZ_REDIS_PASSWORD in .env}",
+              "--save", "", "--appendonly", "no", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    environment:
+      REDIS_PASSWORD: ${CODEVIZ_REDIS_PASSWORD:?set CODEVIZ_REDIS_PASSWORD in .env}
+    user: redis                # start as the image's own user, so no capabilities are needed to switch to it
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges=true]
+    # Not published. Runners on other machines reach it over a private network: see DEPLOY.md, "More runners".
 
   # Daily, integrity-checked copies of the database in the data volume (/data/backups, newest 14 kept), and deletion
   # of run log entries older than CODEVIZ_RUN_LOG_DAYS. Copy /data/backups off the server too (DEPLOY.md).

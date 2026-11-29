@@ -41,7 +41,7 @@ if str(ROOT) not in sys.path:
 from trace_capture import capture  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, find_tools, tool_version  # noqa: E402
 import sandbox  # noqa: E402
-from backend import auth, errors, metrics  # noqa: E402
+from backend import auth, errors, jobs, metrics  # noqa: E402
 from backend.db import Store  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
@@ -73,10 +73,23 @@ DB_PATH = os.environ.get("CODEVIZ_DB") or str(ROOT / "data" / "codeviz.db")
 RUNS_PER_MINUTE = int(os.environ.get("CODEVIZ_RUNS_PER_MINUTE", "20"))        # per signed-in user
 IP_RUNS_PER_MINUTE = int(os.environ.get("CODEVIZ_IP_RUNS_PER_MINUTE", "60"))  # per client address (a classroom shares one)
 RUNS_PER_DAY = int(os.environ.get("CODEVIZ_RUNS_PER_DAY", "500"))             # per user, rolling 24 hours
-INVITE_TRIES_PER_MINUTE = int(os.environ.get("CODEVIZ_INVITE_TRIES_PER_MINUTE", "10"))   # per address: no guessing codes
-user_runs = auth.RateLimiter(RUNS_PER_MINUTE, 60)
-ip_runs = auth.RateLimiter(IP_RUNS_PER_MINUTE, 60)
-invite_tries = auth.RateLimiter(INVITE_TRIES_PER_MINUTE, 60)
+# Wrong invite codes per address per minute, so codes cannot be guessed. Successful sign-ups do not count: a whole
+# class behind one school network must be able to join in the same minute.
+INVITE_TRIES_PER_MINUTE = int(os.environ.get("CODEVIZ_INVITE_TRIES_PER_MINUTE", "10"))
+# Scaled-out mode: with a Redis URL, runs go through a job queue to runner processes (backend/runner.py), and the
+# result cache and rate limits are shared by every API process. Without it, this process records runs itself.
+REDIS_URL = os.environ.get("CODEVIZ_REDIS_URL", "")
+if REDIS_URL:
+    from backend.shared import Shared, SharedRateLimiter
+    shared = Shared(REDIS_URL)
+    user_runs = SharedRateLimiter(shared, "user", RUNS_PER_MINUTE, 60)
+    ip_runs = SharedRateLimiter(shared, "ip", IP_RUNS_PER_MINUTE, 60)
+    invite_tries = SharedRateLimiter(shared, "invite", INVITE_TRIES_PER_MINUTE, 60)
+else:
+    shared = None
+    user_runs = auth.RateLimiter(RUNS_PER_MINUTE, 60)
+    ip_runs = auth.RateLimiter(IP_RUNS_PER_MINUTE, 60)
+    invite_tries = auth.RateLimiter(INVITE_TRIES_PER_MINUTE, 60)
 # Prometheus scrapes /api/metrics with "Authorization: Bearer <this>"; without it only localhost may read metrics.
 METRICS_TOKEN = os.environ.get("CODEVIZ_METRICS_TOKEN", "")
 RUN_LOG_DAYS = int(os.environ.get("CODEVIZ_RUN_LOG_DAYS", "90"))   # run log entries older than this are deleted
@@ -185,24 +198,38 @@ class TraceCache:
             self.items.clear()
             self.size = 0
 
+    def stats(self):
+        return self.size, len(self.items)
 
-cache = TraceCache(max_bytes=int(os.environ.get("CODEVIZ_CACHE_MB", "64")) * 1024 * 1024,
+
+class SharedTraceCache(TraceCache):
+    """The same rules, stored in Redis so every API process shares one cache. Redis bounds its memory
+    (maxmemory with volatile-lru); max_bytes here only switches the cache on (> 0) or off."""
+
+    def __init__(self, store, max_bytes, max_entry_bytes, ttl_seconds):
+        super().__init__(max_bytes, max_entry_bytes, ttl_seconds)
+        self.store = store
+
+    def get(self, key):
+        return self.store.cache_get(key) if self.max_bytes > 0 else None
+
+    def put(self, key, body):
+        if self.max_bytes > 0 and len(body) <= self.max_entry_bytes:
+            self.store.cache_put(key, body, self.ttl)
+
+    def clear(self):
+        self.store.cache_clear()
+
+    def stats(self):
+        return None, None
+
+
+_cache_args = dict(max_bytes=int(os.environ.get("CODEVIZ_CACHE_MB", "64")) * 1024 * 1024,
                    max_entry_bytes=8 * 1024 * 1024, ttl_seconds=float(os.environ.get("CODEVIZ_CACHE_TTL", "1800")))
+cache = SharedTraceCache(shared, **_cache_args) if shared else TraceCache(**_cache_args)
 
 
-def final_fields(result):
-    """The trace's run-level fields (status, limit_hit, diagnostics...) without parsing the events.
-
-    The Python launcher returns the trace as a JSON string that ends with those fields (trace_capture splices the
-    worker's final record after the events). Every quote inside a JSON string value is escaped, so the last unescaped
-    `"status":"` in the text is that final record's key, and parsing from there is cheap (stdout/stderr are capped)."""
-    if isinstance(result, dict):
-        return result
-    at = result.rfind('"status":"')
-    try:
-        return json.loads("{" + result[at:]) if at > 0 else {}
-    except ValueError:
-        return {}
+final_fields = jobs.final_fields   # kept here: tests and older callers use backend.app.final_fields
 
 
 def free_disk_bytes():
@@ -210,6 +237,32 @@ def free_disk_bytes():
         return shutil.disk_usage(tempfile.gettempdir()).free
     except OSError:
         return 0
+
+
+_runner_view = {"at": 0.0, "value": []}
+
+
+def live_runners():
+    """Heartbeats of the runners in scaled-out mode (cached for a second: metrics read it many times per scrape)."""
+    if shared is None:
+        return []
+    now = time.monotonic()
+    if now - _runner_view["at"] > 1:
+        try:
+            _runner_view["value"] = shared.runners()
+        except Exception:
+            _runner_view["value"] = []
+        _runner_view["at"] = now
+    return _runner_view["value"]
+
+
+def sandbox_summary():
+    """Is user code sandboxed? Locally: this process's sandbox. Scaled out: every live runner's, and at least one."""
+    if shared is None:
+        return sandbox.status()
+    runners = live_runners()
+    return {"mode": "runners", "available": bool(runners), "active": bool(runners) and all(r.get("sandbox") for r in runners),
+            "runners": len(runners)}
 
 # Per-session token. At startup the server makes a random token and writes it to a file only
 # your user can read; the Vite dev/preview proxy reads that file and adds it to every /api
@@ -257,17 +310,22 @@ def self_check():
     if PUBLIC and not urlsplit(PUBLIC_ORIGIN).hostname:
         raise RuntimeError("CODEVIZ_PUBLIC=1 needs CODEVIZ_PUBLIC_ORIGIN, the address people use "
                            "(for example https://codeviz.example.org). Refusing to start.")
-    if PUBLIC and not box["active"]:
+    if shared is not None:   # runners record the programs (and refuse to start unsandboxed); this process does not
+        box = {"mode": "runners", "available": None, "active": None}
+        if not shared.ping():
+            log.warning("Redis at %s is not reachable yet; runs will be refused as busy until it is.", REDIS_URL.split("@")[-1])
+    elif PUBLIC and not box["active"]:
         raise RuntimeError("CODEVIZ_PUBLIC=1 needs the sandbox: install bubblewrap (bwrap), make sure unprivileged user "
                            "namespaces are allowed, and do not set CODEVIZ_SANDBOX=off. Refusing to start.")
-    if not box["active"]:
+    if box["active"] is False:
         log.warning("User code is NOT sandboxed (CODEVIZ_SANDBOX=%s, bwrap available: %s). Run trusted programs only.",
                     box["mode"], box["available"])
-    gdb, gpp = find_tools()
+    # Scaled out, this process runs no tools (runners log theirs); checking versions would need a sandbox here.
+    gdb, gpp = find_tools() if shared is None else (None, None)
     log.info(json.dumps({"event": "startup", "python": sys.version.split()[0],
                          "gpp": tool_version(gpp) if gpp else None, "gdb": tool_version(gdb) if gdb else None,
                          "max_runs": MAX_CONCURRENT_RUNS, "max_queue": MAX_QUEUE, "queue_wait_s": QUEUE_WAIT,
-                         "sandbox": box, "public": PUBLIC}))
+                         "sandbox": box, "public": PUBLIC, "scaled_out": shared is not None}))
     if sys.version_info[:2] != BASELINE_PYTHON:
         log.warning("Python %s is not the %d.%d baseline: recorded line numbers and steps can differ from the "
                     "committed examples.", sys.version.split()[0], *BASELINE_PYTHON)
@@ -440,12 +498,14 @@ def redeem_invite(body: InviteRequest, request: Request):
     rid = request_id_of(request)
     if not PUBLIC:
         return fail(404, "not_public", "This server has no accounts.", rid)
-    wait = invite_tries.hit(client_address(request))
+    address = client_address(request)
+    wait = invite_tries.blocked(address)
     if wait:
-        return fail(429, "rate_limited", "Too many invite attempts. Wait a minute and try again.", rid,
+        return fail(429, "rate_limited", "Too many wrong invite codes. Wait a minute and try again.", rid,
                     headers={"Retry-After": str(wait)})
     uid = store.redeem(body.code)
     if uid is None:
+        invite_tries.hit(address)
         log.warning(json.dumps({"event": "invite_rejected", "request_id": rid}))
         metrics.invites_rejected.inc()
         return fail(403, "bad_invite", "That invite code is not valid, has expired or has no seats left.", rid)
@@ -503,7 +563,7 @@ def cpp_status():
 def health():
     """Liveness: the process answers. Cheap; use /api/ready to decide whether to send it work."""
     return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
-            "sandbox": sandbox.status(), "public": PUBLIC}
+            "sandbox": sandbox_summary(), "public": PUBLIC}
 
 
 def temp_writable():
@@ -518,6 +578,15 @@ def temp_writable():
 def ready():
     """Readiness: can this server take a run right now? 503 with the failing checks when not. C++ missing is
     reported but does not make the server unready (Python still works)."""
+    if shared is not None:
+        runners, reachable = live_runners(), shared.ping()
+        waiting = shared.queue_length() if reachable else 0
+        checks = {"redis": reachable, "runners": bool(runners),
+                  "disk": any(r["free_disk"] >= r["min_free_disk"] for r in runners),
+                  "queue": waiting < MAX_QUEUE, "sandbox": sandbox_summary()["active"] or not PUBLIC}
+        body = {"ready": all(checks.values()), "checks": checks, "runners": len(runners),
+                "slots": sum(r["concurrency"] for r in runners), "busy": sum(r["busy"] for r in runners), "waiting": waiting}
+        return JSONResponse(body, status_code=200 if body["ready"] else 503)
     free = free_disk_bytes()
     box = sandbox.status()
     checks = {"disk": free >= MIN_FREE_BYTES, "temp_writable": temp_writable(), "queue": _waiting < MAX_QUEUE,
@@ -535,18 +604,22 @@ def _user_counts():
 
 
 for _name, _help, _read, _labels in (
-        ("codeviz_runs_in_progress", "Runs holding a slot right now.", lambda: _running, ()),
-        ("codeviz_run_slots", "Runs that may be recorded at once (CODEVIZ_MAX_RUNS).", lambda: MAX_CONCURRENT_RUNS, ()),
-        ("codeviz_queue_waiting", "Requests waiting for a free slot.", lambda: _waiting, ()),
+        ("codeviz_runs_in_progress", "Runs being recorded right now.",
+         lambda: sum(r["busy"] for r in live_runners()) if shared else _running, ()),
+        ("codeviz_run_slots", "Runs that may be recorded at once (CODEVIZ_MAX_RUNS, or the runners' total).",
+         lambda: sum(r["concurrency"] for r in live_runners()) if shared else MAX_CONCURRENT_RUNS, ()),
+        ("codeviz_runners", "Live runners (scaled-out mode).", lambda: len(live_runners()) if shared else None, ()),
+        ("codeviz_queue_waiting", "Requests waiting for a free slot.", lambda: shared.queue_length() if shared else _waiting, ()),
         ("codeviz_queue_capacity", "Requests allowed to wait (CODEVIZ_MAX_QUEUE).", lambda: MAX_QUEUE, ()),
-        ("codeviz_free_disk_bytes", "Free space where run folders are written.", free_disk_bytes, ()),
+        ("codeviz_free_disk_bytes", "Free space where run folders are written (scaled out: the fullest runner).",
+         lambda: min((r["free_disk"] for r in live_runners()), default=None) if shared else free_disk_bytes(), ()),
         ("codeviz_min_free_disk_bytes", "Below this free space runs are refused (CODEVIZ_MIN_FREE_MB).", lambda: MIN_FREE_BYTES, ()),
         ("codeviz_data_free_disk_bytes", "Free space where the database and its backups live (public mode).",
          lambda: shutil.disk_usage(os.path.dirname(DB_PATH)).free if PUBLIC else None, ()),
-        ("codeviz_sandbox_active", "1 when user programs run inside the bubblewrap sandbox.",
-         lambda: 1 if sandbox.status()["active"] else 0, ()),
-        ("codeviz_cache_bytes", "Bytes held by the result cache.", lambda: cache.size, ()),
-        ("codeviz_cache_entries", "Recordings held by the result cache.", lambda: len(cache.items), ()),
+        ("codeviz_sandbox_active", "1 when user programs run inside the bubblewrap sandbox (scaled out: on every runner).",
+         lambda: 1 if sandbox_summary()["active"] else 0, ()),
+        ("codeviz_cache_bytes", "Bytes held by the in-process result cache.", lambda: cache.stats()[0], ()),
+        ("codeviz_cache_entries", "Recordings held by the in-process result cache.", lambda: cache.stats()[1], ()),
         ("codeviz_users", "Accounts in the database (public mode).", _user_counts, ("state",)),
         ("codeviz_start_time_seconds", "When this server process started (unix time).", lambda: STARTED_AT, ()),
         ("codeviz_info", "Constant 1, labelled with the runtime this server records with.",
@@ -558,7 +631,7 @@ for _name, _help, _read, _labels in (
 def about():
     """Facts for the page's privacy and terms notice, taken from this server's own settings."""
     return {"public": PUBLIC, "operator": OPERATOR, "contact": CONTACT, "run_log_days": RUN_LOG_DAYS,
-            "error_reporting": errors.enabled(), "sandbox": sandbox.status()["active"],
+            "error_reporting": errors.enabled(), "sandbox": bool(sandbox_summary()["active"]),
             "cache_minutes": round(cache.ttl / 60) if cache.max_bytes > 0 else 0,
             "limits": {"runs_per_minute": RUNS_PER_MINUTE, "runs_per_day": RUNS_PER_DAY,
                        "time_limit_seconds": 10, "source_bytes": 65536}}
@@ -592,6 +665,61 @@ def examples():
     return {"examples": items}
 
 
+def dispatch(job, rid):
+    """Record one job: through the runners when scaled out, else here (bounded wait for one of this process's slots)."""
+    if shared is not None:
+        try:
+            return shared.submit(job, rid, QUEUE_WAIT, MAX_QUEUE, jobs.wait_seconds(job))
+        except Exception as exc:   # Redis unreachable: nothing can run, but this is not the user's fault
+            log.error(json.dumps({"event": "queue_unreachable", "request_id": rid, "error": type(exc).__name__}))
+            return {"ok": False, "code": "busy"}
+    if free_disk_bytes() < MIN_FREE_BYTES:
+        return {"ok": False, "code": "low_disk"}
+    if not take_slot():
+        return {"ok": False, "code": "busy"}
+    global _running
+    with _waiting_lock:
+        _running += 1
+    try:
+        return jobs.run_job(job, capture, capture_cpp)   # this module's names, so tests can swap the launchers
+    finally:
+        with _waiting_lock:
+            _running -= 1
+        _slots.release()
+
+
+def refusal(result, req, rid):
+    """The HTTP answer for a job that did not produce a recording."""
+    code = result["code"]
+    if code == "busy":
+        log.warning(json.dumps({"event": "refused", "request_id": rid, "reason": "busy"}))
+        metrics.refused.inc(reason="busy")
+        what = "Every runner is busy" if shared is not None else f"{MAX_CONCURRENT_RUNS} runs are already in progress"
+        return fail(429, "busy", f"{what}. Try again in a moment.", rid, headers={"Retry-After": "2"})
+    if code == "low_disk":
+        log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "low_disk"}))
+        metrics.refused.inc(reason="low_disk")
+        return fail(503, "low_disk", "The server is low on disk space and cannot record runs right now. Try again later.",
+                    rid, headers={"Retry-After": "60"})
+    if code == "too_large":
+        metrics.refused.inc(reason="too_large")
+        return fail(413, "too_large", result.get("message", "Too large."), rid)
+    if code == "sandbox_unavailable":
+        log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "sandbox_unavailable"}))
+        metrics.refused.inc(reason="sandbox_unavailable")
+        return fail(503, "sandbox_unavailable", result["message"], rid, headers={"Retry-After": "60"})
+    if code == "runner_lost":
+        log.error(json.dumps({"event": "runner_lost", "request_id": rid, "language": req.language}))
+        metrics.errors.inc(kind="runner_lost")
+        return fail(504, "runner_lost", "The run did not finish on the server in time. Try again.", rid)
+    exc = result.get("exception")
+    log.error("Tracer failed (language=%s, request %s)", req.language, rid, exc_info=exc)
+    metrics.errors.inc(kind="tracer_failed")
+    if exc is not None:   # scaled out, the runner reports its own exceptions
+        errors.report(exc, request_id=rid, path="/api/trace", kind="tracer_failed", language=req.language)
+    return fail(500, "tracer_failed", result.get("message", "The tracer failed unexpectedly. Try again."), rid)
+
+
 @app.post("/api/trace")
 def trace(req: TraceRequest, request: Request):
     """Run the tracer once and return the canonical trace (codeviz.trace/1.0) unchanged.
@@ -619,60 +747,23 @@ def trace(req: TraceRequest, request: Request):
             store.record_run(user["id"], req.language, "cached", 0.0)
         metrics.runs.inc(language=req.language, status=final_fields(body).get("status", "unknown"), cache="hit")
         return Response(body, media_type="application/json", headers={"Cache-Control": "no-store", "X-Codeviz-Cache": "hit"})
-    if free_disk_bytes() < MIN_FREE_BYTES:
-        log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "low_disk"}))
-        metrics.refused.inc(reason="low_disk")
-        return fail(503, "low_disk", "The server is low on disk space and cannot record runs right now. Try again later.",
-                    rid, headers={"Retry-After": "60"})
-    if not take_slot():
-        log.warning(json.dumps({"event": "refused", "request_id": rid, "reason": "busy", "waiting": _waiting}))
-        metrics.refused.inc(reason="busy")
-        return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.",
-                    rid, headers={"Retry-After": "2"})
-    global _running
-    with _waiting_lock:
-        _running += 1
-    try:
-        started = time.perf_counter()
-        try:
-            if req.language == "cpp":
-                result = capture_cpp(req.source, req.stdin, req.timeout or 5.0, req.max_events)
-            else:
-                result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled)
-        except ValueError as exc:  # size limits checked in bytes by the launchers
-            metrics.refused.inc(reason="too_large")
-            return fail(413, "too_large", str(exc), rid)
-        except sandbox.SandboxUnavailable:
-            log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "sandbox_unavailable"}))
-            metrics.refused.inc(reason="sandbox_unavailable")
-            return fail(503, "sandbox_unavailable", "The server cannot isolate programs right now, so it is not running them.",
-                        rid, headers={"Retry-After": "60"})
-        except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
-            log.exception("Tracer failed (language=%s, request %s)", req.language, rid)
-            metrics.errors.inc(kind="tracer_failed")
-            errors.report(exc, request_id=rid, path="/api/trace", kind="tracer_failed", language=req.language)
-            return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.", rid)
-        captured = time.perf_counter()
-        # json.dumps directly: returning the dict would make FastAPI walk all ~100k values first.
-        body = result if isinstance(result, str) else json.dumps(result, ensure_ascii=True, allow_nan=False)
-        encoded = time.perf_counter()
-    finally:
-        with _waiting_lock:
-            _running -= 1
-        _slots.release()
-    final = final_fields(result)
-    stored = bool(key) and cache.cacheable_result(final)
+    job = jobs.job_of(req)
+    result = dispatch(job, rid)
+    if not result.get("ok"):
+        return refusal(result, req, rid)
+    body, status = result["body"], result["status"]
+    stored = bool(key) and cache.cacheable_result(final_fields(body))
     if stored:
         cache.put(key, body)
-    capture_ms, encode_ms = (captured - started) * 1000, (encoded - captured) * 1000
-    metrics.runs.inc(language=req.language, status=final.get("status", "unknown"), cache="miss")
+    capture_ms, encode_ms = result["capture_ms"], result["encode_ms"]
+    metrics.runs.inc(language=req.language, status=status, cache="miss")
     metrics.run_seconds.observe(capture_ms / 1000, language=req.language)
     if user:
-        store.record_run(user["id"], req.language, final.get("status"), round(capture_ms, 1))
-    log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "status": final.get("status"),
-                         "limit": (final.get("limit_hit") or {}).get("kind"), "capture_ms": round(capture_ms, 1),
-                         "encode_ms": round(encode_ms, 1), "bytes": len(body), "cache": "stored" if stored else "miss",
-                         "user": user["id"] if user else None}))
+        store.record_run(user["id"], req.language, status, capture_ms)
+    log.info(json.dumps({"event": "run", "request_id": rid, "language": req.language, "status": status,
+                         "limit": result.get("limit"), "capture_ms": capture_ms, "encode_ms": encode_ms,
+                         "bytes": len(body), "cache": "stored" if stored else "miss",
+                         "user": user["id"] if user else None, "runner": result.get("runner")}))
     timing = f"capture;dur={capture_ms:.1f}, encode;dur={encode_ms:.1f}"
     return Response(body, media_type="application/json",
                     headers={"Server-Timing": timing, "Cache-Control": "no-store", "X-Codeviz-Cache": "miss"})

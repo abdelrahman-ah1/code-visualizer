@@ -6,3 +6,5 @@ uvicorn==0.54.0
 httpx==0.28.1
 # Optional error reporting (Sentry or GlitchTip); only imported when CODEVIZ_SENTRY_DSN is set.
 sentry-sdk==3.0.1
+# Scaled-out mode (CODEVIZ_REDIS_URL): job queue, shared cache and rate limits.
+redis==8.2.0

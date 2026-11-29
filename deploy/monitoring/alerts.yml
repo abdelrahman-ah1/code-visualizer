@@ -10,6 +10,14 @@ groups:
           summary: The backend has not answered metrics scrapes for 2 minutes.
           action: "docker compose ps; docker compose logs --tail 100 api"
 
+      - alert: CodevizNoRunners
+        expr: codeviz_runners == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: No runner is connected, so every run is refused as busy.
+          action: "docker compose ps runner; docker compose logs --tail 100 runner"
+
       - alert: CodevizSandboxInactive
         expr: codeviz_sandbox_active == 0
         for: 1m
@@ -44,7 +52,7 @@ groups:
         for: 5m
         labels: { severity: warning }
         annotations:
-          summary: The server is turning people away as busy. Raise CODEVIZ_MAX_RUNS (if CPU allows) or add capacity.
+          summary: The server is turning people away as busy. Add runners (docker compose up -d --scale runner=N) or machines.
 
       - alert: CodevizServerErrors
         expr: increase(codeviz_errors_total[10m]) > 3

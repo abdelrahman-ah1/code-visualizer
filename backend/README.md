@@ -16,7 +16,7 @@ A small FastAPI server that runs the existing tracer once and returns the trace 
 | `CODEVIZ_DB` | SQLite file for invites, users and the run log (default `data/codeviz.db`, ignored by git) |
 | `CODEVIZ_TRUST_PROXY=1` | Take the client address from the last `X-Forwarded-For` entry; set only when the proxy is the sole way in |
 | `CODEVIZ_RUNS_PER_MINUTE` / `CODEVIZ_IP_RUNS_PER_MINUTE` / `CODEVIZ_RUNS_PER_DAY` | Limits per user (20/min), per client address (60/min) and per user per rolling day (500) |
-| `CODEVIZ_INVITE_TRIES_PER_MINUTE` | Invite attempts per address (10), so codes cannot be guessed |
+| `CODEVIZ_INVITE_TRIES_PER_MINUTE` | Wrong invite codes per address per minute (10), so codes cannot be guessed. Successful sign-ups do not count, so a class behind one network can join at once |
 
 **Signing in.** `POST /api/auth/invite {"code"}` uses one seat of an invite, creates a user and sets `codeviz_session`: a signed, HttpOnly, SameSite=Lax cookie (Secure on https) valid for 30 days. `GET /api/auth/me` answers `{"mode": "invite", "user"}` or 401 `signed_out` (`{"mode": "local"}` in local mode); `POST /api/auth/logout` clears the cookie. `POST /api/trace` needs a signed-in, enabled user; disabling a user signs them out at once. CSRF protection comes from SameSite cookies, JSON-only POSTs and the required Origin, with no CORS. New error codes: 401 `signed_out`, 403 `bad_invite`, 429 `rate_limited` and `quota` (all with `Retry-After`).
 
@@ -33,6 +33,18 @@ python -m backend.admin user disable 12
 ```
 
 The page asks for the invite code when `/api/health` says `"public": true` and the visitor is not signed in; saved recordings still open without one. Rate limits are kept in memory, per server process (the multi-server setup in the deployment plan moves them to Redis).
+
+## Scaled-out mode
+
+With `CODEVIZ_REDIS_URL` set, the API stops recording programs itself. It puts each run on a Redis list and waits for the result; runners (`python -m backend.runner`, any number, on any machine that reaches Redis) take jobs, record them in the sandbox and push the result back (`backend/shared.py` describes the hand-off). The result cache and the rate limits move to Redis too, so several API processes behave as one. `POST /api/trace` answers exactly as before, plus 504 `runner_lost` when the runner recording a job vanishes (noticed within about 15 seconds through its heartbeat). `/api/ready` then checks Redis, live runners, their disk and sandbox; `/api/health` reports `sandbox: {mode: "runners", runners, active}`; metrics add `codeviz_runners` and count slots and busy runs across runners. Without the variable everything stays in one process, as described above.
+
+| Variable | Meaning |
+|---|---|
+| `CODEVIZ_REDIS_URL` | `redis://:password@host:6379/0`. Turns on scaled-out mode (API and runners) |
+| `CODEVIZ_RUNNER_CONCURRENCY` | Runs one runner records at once (default: CPU cores) |
+| `CODEVIZ_MAX_QUEUE`, `CODEVIZ_QUEUE_WAIT` | Jobs waiting in total, and seconds each may wait for a runner to start it, before 429 `busy` |
+
+Load test a deployment with `backend/loadtest.py` (see `DEPLOY.md`, "Capacity and more runners").
 
 ## Operations endpoints
 

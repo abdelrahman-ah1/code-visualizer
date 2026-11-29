@@ -114,6 +114,13 @@ class Invites(PublicCase):
             codes = [self.post("/api/auth/invite", {"code": f"guess-{i}"}).status_code for i in range(4)]
         self.assertEqual(codes, [403, 403, 403, 429])
 
+    def test_a_whole_class_can_sign_up_from_one_address(self):
+        _, code = self.store.create_invite(uses=40)
+        with mock.patch.object(backend, "invite_tries", auth.RateLimiter(3, 60)):
+            codes = [self.post("/api/auth/invite", {"code": code}, client=TestClient(backend.app, base_url=ORIGIN)).status_code
+                     for _ in range(30)]
+        self.assertEqual(codes, [200] * 30)
+
     def test_logout_ends_the_session(self):
         self.sign_up()
         self.assertEqual(self.post("/api/auth/logout", {}).status_code, 200)

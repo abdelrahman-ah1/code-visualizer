@@ -1,15 +1,16 @@
 # Deploying Code Visualizer (invite-only beta)
 
-One Linux server runs two containers: **web** (Caddy: HTTPS, the built frontend, a reverse proxy for `/api`) and **api** (the FastAPI backend and the tracers). Every user program runs inside a bubblewrap sandbox inside the api container. Everything is configured with environment variables in `.env`.
+One Linux server runs the stack: **web** (Caddy: HTTPS, the built frontend, a reverse proxy for `/api`), **api** (FastAPI: sign-in, limits, cache; it never runs user code), **redis** (the job queue, shared cache and rate limits, in memory), one or more **runners** (they take jobs from the queue and record each program in a bubblewrap sandbox) and **backup**. More runners, on the same machine or others, add capacity. Everything is configured with environment variables in `.env`.
 
 ```
-browser ──HTTPS──▶ web (Caddy, :443) ──/api──▶ api (FastAPI :8000, not published)
-                     └─ static frontend          └─ bwrap sandbox per run: python worker / g++ / gdb / ASan run
+browser ──HTTPS──▶ web (Caddy :443) ──/api──▶ api (FastAPI :8000) ──jobs──▶ redis ◀──── runner × N (this machine)
+                     └─ static frontend          └─ SQLite (data volume)          ◀──── runner × M (other machines)
+                                                                    each runner: bwrap sandbox per run (python / g++ / gdb / ASan)
 ```
 
 ## 1. Server
 
-- Any Linux VM with Docker Engine 24+ and the compose plugin. 2 vCPU / 4 GB RAM handles a class; `CODEVIZ_MAX_RUNS` ≈ number of cores.
+- Any Linux VM with Docker Engine 24+ and the compose plugin. 4 vCPU / 8 GB RAM handles a class (see "Capacity" below for measured numbers).
 - A DNS `A`/`AAAA` record for your domain pointing at it, and ports 80 and 443 open (Caddy needs both to get the certificate).
 - **Unprivileged user namespaces must be allowed on the host** (bubblewrap needs them):
   - Ubuntu 23.10+ blocks them through AppArmor:
@@ -25,12 +26,13 @@ git clone https://github.com/<you>/code-visualizer.git /opt/code-visualizer
 cd /opt/code-visualizer
 cp .env.example .env
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste as CODEVIZ_SECRET_KEY in .env
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # paste as CODEVIZ_REDIS_PASSWORD
 nano .env                                                        # set CODEVIZ_DOMAIN and the limits
 docker compose up -d --build
 docker compose ps                                                # api should become "healthy"
 ```
 
-The api container refuses to start, with a message in `docker compose logs api`, if the sandbox cannot be created, the secret key is missing or weak, or no domain is set.
+The api container refuses to start, with a message in `docker compose logs api`, if the secret key is missing or weak or no domain is set; a runner refuses to start (`docker compose logs runner`) if it cannot create the sandbox. `/api/ready` stays "not ready" until at least one sandboxed runner is connected.
 
 ## 3. Invite people
 
@@ -65,6 +67,42 @@ It checks health, that the sandbox is active, the security headers, that signed-
 | Metrics, by hand | `docker compose exec api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/metrics').read().decode())"` |
 
 Admin commands record who ran them in the audit log; pass `--as yourname` (or set `CODEVIZ_ADMIN`) when several people administer the server.
+
+### Capacity and more runners
+
+Each runner records up to `CODEVIZ_RUNNER_CONCURRENCY` programs at once (default: its CPU cores). Requests beyond that wait in the queue (up to `CODEVIZ_MAX_QUEUE` in total, each for up to `CODEVIZ_QUEUE_WAIT` seconds for a runner to start it) and are refused as busy (429, with Retry-After) after that. Recording is CPU-bound, so capacity follows CPU cores:
+
+```sh
+docker compose up -d --scale runner=2      # two runner containers on this machine
+```
+
+**Runners on other machines.** Put the machines on a private network with the main server (a cloud VPC, or WireGuard/Tailscale), then publish Redis on the main server's private address only, for example by adding `ports: ["10.0.0.1:6379:6379"]` to the redis service. Never publish Redis on a public address; it is password-protected but not encrypted. On each extra machine (Docker, a copy of this repository, user namespaces allowed as in section 1):
+
+```sh
+CODEVIZ_REDIS_URL=redis://:<CODEVIZ_REDIS_PASSWORD>@10.0.0.1:6379/0 docker compose -f docker-compose.runner.yml up -d --build --scale runner=2
+```
+
+New runners appear in `/api/ready` (`runners`, `slots`) and in the `codeviz_runners` and `codeviz_run_slots` metrics within seconds. Stopping a runner (`docker compose stop runner`, or a deploy) lets its running recordings finish first. If a runner crashes, the runs it was recording fail with 504 `runner_lost` within about 15 seconds (users try again); queued runs go to the other runners. Lost runs are not retried automatically, because a program may have side effects.
+
+**Measuring.** `backend/loadtest.py` drives a deployment through its public address with many users at once and fails on any server error, tracer failure or wrong output. Raise the per-user and per-address limits for the test (each limit counts every run, and all test traffic comes from one address), and allow enough queue:
+
+```sh
+# in .env for the test: CODEVIZ_RUNS_PER_MINUTE=100000 CODEVIZ_IP_RUNS_PER_MINUTE=100000 CODEVIZ_RUNS_PER_DAY=100000
+#                       CODEVIZ_MAX_QUEUE=300 CODEVIZ_QUEUE_WAIT=60    then: docker compose up -d
+python3 backend/loadtest.py "https://$CODEVIZ_DOMAIN" "$(docker compose exec -T api python -m backend.admin invite create --uses 20 --label load | tail -1)" \
+  --concurrency 100 --requests 300 --users 10 --cpp 0.2
+```
+
+Measured on one 4-core, 15 GB machine with the whole stack on it, 100 requests in flight, 300 runs, one in five C++ (each program unique, so no cache hits):
+
+| Setup | Result | Throughput | Latency p50 / p95 (Python, C++) |
+|---|---|---|---|
+| 2 runners × 2 slots | 300/300 correct, no errors | 27 runs/s | 3.4 / 3.6 s, 3.8 / 3.9 s |
+| 1 runner × 2 slots | 300/300 correct, no errors | 23 runs/s | 2.4 / 6.5 s, 5.9 / 6.9 s |
+| 2 runners, one stopped mid-test | 300/300 correct (its 2 running jobs finished) | 27 runs/s | p95 8.4 / 8.7 s |
+| 2 runners, one killed mid-test | 298 correct, 2 × 504 `runner_lost`, test done in 15 s | 20 runs/s | p95 5.4 / 5.7 s |
+
+Latency under that load is mostly time in the queue (100 waiting for 4 slots); a single run takes about 50 ms (Python) or 0.5 to 1 s (C++). Extra runners on the same 4 cores add little because the CPU is the limit; extra machines add their cores.
 
 ### Backups
 
@@ -123,8 +161,9 @@ All in `.env` (see `.env.example`); full list and meanings in `backend/README.md
 |---|---|---|
 | `CODEVIZ_DOMAIN` | required | Host name; Caddy gets the certificate |
 | `CODEVIZ_SECRET_KEY` | required | 32+ characters; changing it signs everyone out |
-| `CODEVIZ_MAX_RUNS` | 2 | Runs recorded at once (about one per core) |
-| `CODEVIZ_MAX_QUEUE`, `CODEVIZ_QUEUE_WAIT` | 8, 3 s | Waiting room before 429 |
+| `CODEVIZ_REDIS_PASSWORD` | required | Password of the internal Redis (URL-safe characters) |
+| `CODEVIZ_RUNNER_CONCURRENCY` | CPU cores | Runs each runner records at once |
+| `CODEVIZ_MAX_QUEUE`, `CODEVIZ_QUEUE_WAIT` | 8, 3 s (`.env.example`: 100, 10 s) | Requests waiting for a runner in total, and how long each waits to be started before 429 |
 | `CODEVIZ_RUNS_PER_MINUTE`, `CODEVIZ_IP_RUNS_PER_MINUTE`, `CODEVIZ_RUNS_PER_DAY` | 20, 60, 500 | Per user, per address, per user per day |
 | `CODEVIZ_CACHE_MB` | 64 | Result cache for repeated identical runs |
 | `CODEVIZ_OPERATOR`, `CODEVIZ_CONTACT` | empty | Shown in the privacy and terms notice |
@@ -134,9 +173,9 @@ All in `.env` (see `.env.example`); full list and meanings in `backend/README.md
 
 ## 7. Hardening: what is relaxed and why
 
-The api container runs as uid 10001 with a read-only filesystem, no capabilities, `no-new-privileges`, a 512-process cap and a 4 GB memory cap, and is reachable only from Caddy. Inside it, every user program additionally runs in bubblewrap: its own user, PID, network, IPC and mount namespaces, no network at all, uid 65534, no capabilities, only `/usr`, its work folder and its tracer script visible, a read-only root and a 16 MiB `/tmp`, plus CPU, memory and file-size limits and a hard time limit.
+Every container runs with a read-only filesystem, no capabilities and `no-new-privileges`; api and runners run as uid 10001, Redis as its own user, and only Caddy is published. The api keeps Docker's default seccomp and AppArmor profiles: it never runs user code (it cannot even create a namespace). Runners have a 512-process and 4 GB memory cap each, and inside them every user program additionally runs in bubblewrap: its own user, PID, network, IPC and mount namespaces, no network at all, uid 65534, no capabilities, only `/usr`, its work folder and its tracer script visible, a read-only root and a 16 MiB `/tmp`, plus CPU, memory and file-size limits and a hard time limit.
 
-To let bubblewrap work, `docker-compose.yml` relaxes three of Docker's own defaults for the api container:
+To let bubblewrap work, `docker-compose.yml` relaxes three of Docker's own defaults for the **runner containers only**:
 
 | Setting | Why it is needed | What it costs |
 |---|---|---|
@@ -152,6 +191,6 @@ Follow-ups, in order of value:
 
 ## 8. Limits of this setup
 
-- One api process: run slots, the result cache and rate limits live in its memory. Scaling to several runner machines is phase 4 of the deployment plan (Redis queue, shared limits).
+- One api process and one Redis on the main server. Runners scale out across machines; the api and Redis are rarely the bottleneck (they move JSON), but they are single points of failure. Users and invites live in SQLite on the main server.
 - Accounts are invite codes only; sign-in with GitHub or Google comes later.
 - Monitoring covers the service itself, not the host (CPU, memory, host disk). Add node_exporter to Prometheus if you need those.

@@ -55,7 +55,11 @@ class RateLimiter:
         self.events = defaultdict(deque)
         self.lock = threading.Lock()
 
-    def hit(self, key, now=None):
+    def blocked(self, key, now=None):
+        """Like hit(), but only looks: counts nothing. 0 when another event would be allowed."""
+        return self.hit(key, now, count=False)
+
+    def hit(self, key, now=None, count=True):
         """Count one event. Returns 0 when allowed, else the seconds to wait before the next one is."""
         now = now if now is not None else time.monotonic()
         with self.lock:
@@ -64,6 +68,8 @@ class RateLimiter:
                 q.popleft()
             if len(q) >= self.limit:
                 return max(1, int(self.window - (now - q[0])) + 1)
+            if not count:
+                return 0
             q.append(now)
             if len(self.events) > 100_000:   # forget idle keys so memory stays bounded
                 for k in [k for k, v in self.events.items() if not v or now - v[-1] >= self.window]:

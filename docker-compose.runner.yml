@@ -1,0 +1,31 @@
+# Extra recording capacity on another machine. It needs a copy of this repository, Docker, user namespaces allowed
+# (DEPLOY.md, section 1) and a private route to the main server's Redis (DEPLOY.md, "More runners"). Then:
+#   CODEVIZ_REDIS_URL=redis://:<password>@<main server private address>:6379/0 \
+#     docker compose -f docker-compose.runner.yml up -d --build --scale runner=2
+x-runner-limits: &runner-limits
+  read_only: true
+  tmpfs:
+    - /tmp:size=1g,mode=1777,exec
+  cap_drop: [ALL]
+  pids_limit: 512
+  mem_limit: 4g
+  init: true
+  security_opt:
+    - seccomp=unconfined
+    - apparmor=unconfined
+    - systempaths=unconfined
+    - no-new-privileges=true
+
+services:
+  runner:
+    build: { context: ., target: api }
+    restart: unless-stopped
+    command: ["python", "-m", "backend.runner"]
+    environment:
+      CODEVIZ_REDIS_URL: ${CODEVIZ_REDIS_URL:?set CODEVIZ_REDIS_URL to the main server's Redis}
+      CODEVIZ_RUNNER_CONCURRENCY: ${CODEVIZ_RUNNER_CONCURRENCY:-}
+      CODEVIZ_MIN_FREE_MB: ${CODEVIZ_MIN_FREE_MB:-128}
+      CODEVIZ_SENTRY_DSN: ${CODEVIZ_SENTRY_DSN:-}
+    healthcheck: { disable: true }
+    stop_grace_period: 45s
+    <<: *runner-limits
