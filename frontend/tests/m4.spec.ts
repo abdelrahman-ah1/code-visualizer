@@ -43,10 +43,12 @@ test('failed runs are shown honestly, never as success', async ({ page }) => {
   await (await ed(page)).fill('x = 1\nraise ValueError("no")\n'); await run(page).click();
   await expect(page.locator('.run-status')).toContainText('Recorded run: error');
   await expect(page.locator('.run-status')).toContainText('ValueError');
+  await expect(page.getByTestId('overall')).toContainText('Problems found: 1 error');
+  await expect(page.getByTestId('diagnostics')).toContainText('Uncaught ValueError: no');
   await (await ed(page)).fill('i = 0\nwhile True:\n    i = i + 1\n'); await run(page).click();
-  await expect(page.locator('.run-status b')).toHaveText('Recorded run: trace_limit');
+  await expect(page.locator('.run-status b:not(.overall)')).toHaveText('Recorded run: trace_limit');
   await (await ed(page)).fill('def g():\n    yield 1\n'); await run(page).click();
-  await expect(page.locator('.run-status b')).toHaveText('Recorded run: unsupported');
+  await expect(page.locator('.run-status b:not(.overall)')).toHaveText('Recorded run: unsupported');
   await (await ed(page)).fill('x = 1\nif x\n'); await run(page).click();
   await expect(page.locator('.run-status')).toContainText('SyntaxError on line 2');
 });

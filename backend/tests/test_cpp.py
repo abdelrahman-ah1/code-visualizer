@@ -775,7 +775,7 @@ class BrokenTracer(unittest.TestCase):
 
     @unittest.skipUnless(cpp_trace.find_tools()[1], "g++ is required")
     def test_tracer_writes_garbage(self):
-        r = self.run_with('printf "{not json\\n{\\"step\\":0}\\n" > "$CODEVIZ_DIR/events.jsonl"; printf "garbage" > "$CODEVIZ_DIR/final.json"')
+        r = self.run_with('printf "{not json\\n{\\"step\\":0}\\n" > "${CODEVIZ_DIR:?}/events.jsonl"; printf "garbage" > "${CODEVIZ_DIR:?}/final.json"')
         self.assertEqual(r["status"], "worker_error")
         self.assertEqual(r["events"], [])                       # the first line is invalid, nothing after it is trusted
         json.dumps(r, allow_nan=False)                          # result is still plain valid JSON
@@ -790,11 +790,28 @@ class BrokenTracer(unittest.TestCase):
     @unittest.skipUnless(cpp_trace.find_tools()[1], "g++ is required")
     def test_tracer_floods_stdout(self):
         t0 = time.time()
-        r = self.run_with('yes > "$CODEVIZ_DIR/stdout.txt"', timeout=3.0)
+        r = self.run_with('yes > "${CODEVIZ_DIR:?}/stdout.txt"', timeout=3.0)
         # A flooding tracer must be stopped and reported as a failure, never hang or fill the disk.
         self.assertIn(r["status"], ("output_limit", "worker_error", "timeout"))
         self.assertLess(time.time() - t0, 8)
         json.dumps(r, allow_nan=False)
+
+    def test_version_check_cannot_leave_a_flooding_child_behind(self):
+        # A tool that starts a background writer when asked for --version: the writer must die with the
+        # timeout, may write only a capped amount, and only inside a throwaway folder (never the server's cwd).
+        marker = Path(tempfile.mkdtemp(prefix="flood-")) / "pid"
+        tool = self.fake_gdb(f'(echo $$ > "{marker}"; exec yes > flood.txt) & sleep 30')
+        t0 = time.time()
+        self.assertEqual(cpp_trace.tool_version(tool), "unknown")
+        self.assertLess(time.time() - t0, 6)
+        pid = int(marker.read_text())
+        time.sleep(0.2)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+        self.assertFalse(Path("flood.txt").exists())
+
+    def test_version_check_reads_a_normal_version(self):
+        self.assertEqual(cpp_trace.tool_version(self.fake_gdb('echo "GNU gdb (Ubuntu) 15.1"')), "15.1")
 
     def test_toolchain_missing(self):
         old = os.environ.get("PATH"), os.environ.get("CODEVIZ_GDB"), os.environ.get("CODEVIZ_GPP")
