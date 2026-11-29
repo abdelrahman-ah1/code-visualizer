@@ -28,6 +28,8 @@ import tempfile
 import threading
 import time
 
+import sandbox
+
 SCHEMA = "codeviz.trace/1.0"
 HERE = Path(__file__).resolve().parent
 WORKER = HERE / "cpp_gdb_worker.py"
@@ -130,7 +132,7 @@ def tool_version(cmd, env=None):
     or substituted tool could leave a child behind that writes until the disk is full."""
     with tempfile.TemporaryDirectory(prefix="codeviz-version-") as cwd:
         try:
-            proc = subprocess.Popen([cmd, "--version"], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            proc = subprocess.Popen(sandbox.wrap([cmd, "--version"], rw=[cwd], home=cwd), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.DEVNULL, text=True, errors="replace",
                                     preexec_fn=None if NATIVE_WINDOWS else limiter(3, file_bytes=VERSION_FILE_BYTES))
         except (OSError, subprocess.SubprocessError):
@@ -187,6 +189,30 @@ def kill_group(proc):
         pass
 
 
+def comm_of(pid):
+    try:
+        with open(f"/proc/{pid}/comm") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def traced_pids(pid):
+    """The programs gdb is running, below the process `pid` we started: the children of the gdb process. Without the
+    sandbox gdb is `pid` itself; inside bwrap it sits one or two levels deeper. Falls back to pid's direct children."""
+    frontier, seen = [pid], set()
+    while frontier:
+        current = frontier.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        kids = child_pids(current)
+        if comm_of(current) == "gdb":
+            return kids
+        frontier.extend(kids)
+    return child_pids(pid)
+
+
 def child_pids(pid):
     """Direct children of pid, read from /proc (Linux)."""
     out = []
@@ -205,12 +231,15 @@ def child_pids(pid):
     return out
 
 
-def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None):
-    """Run a child in its own process group. Returns (returncode, timed_out, reason).
+def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None,
+                rw=None, ro=()):
+    """Run a child in its own process group, inside the sandbox when it is enabled. Returns (returncode, timed_out, reason).
 
     watch: optional callable polled every 50 ms; returning a string kills the child with that reason.
+    rw: folders the child may write (default: cwd); ro: extra paths it may read (see sandbox.wrap).
     """
-    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
+    writable = list(rw) if rw is not None else [cwd]
+    proc = subprocess.Popen(sandbox.wrap(cmd, rw=writable, ro=ro, home=writable[0]), cwd=cwd, env=env, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
                             stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space))
     deadline, reason = time.monotonic() + timeout, None
     try:
@@ -221,7 +250,7 @@ def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, wa
             if watch is not None:
                 reason = watch()
                 if reason == "interrupt":   # ask the traced program (gdb's child) to stop, then let gdb report it
-                    for child in child_pids(proc.pid):
+                    for child in traced_pids(proc.pid):
                         try:
                             os.kill(child, signal.SIGINT)
                         except OSError:
@@ -486,7 +515,8 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
         trace_cwd.mkdir(exist_ok=True)
         with open(root / "gdb.log", "wb") as log:
             gcode, timed_out, reason = run_limited(gdb_cmd, trace_cwd, timeout, gdb_env, stdout=log, stderr=log, watch=watch,
-                                                   cpu=timeout + 5, address_space=6 * 1024 ** 3)
+                                                   cpu=timeout + 5, address_space=6 * 1024 ** 3,
+                                                   rw=[root], ro=[WORKER] + ([data_dir] if data_dir else []))
         trace_ms = (time.perf_counter() - t1) * 1000
         events = []
         stream = root / "events.jsonl"
@@ -632,7 +662,7 @@ def sanitizer_check(gpp, root, stdin, timeout, env, result):
                 except OSError:
                     return None
             _, timed_out, _ = run_limited([str(root / "prog_san")], san_cwd, timeout, san_env, stdin=fin, stdout=out, stderr=err, watch=watch,
-                                          cpu=timeout + 5)
+                                          cpu=timeout + 5, rw=[san_cwd], ro=[root / "prog_san"])
         result["timed_out"] = timed_out
         result["diagnostics"] = diags + parse_sanitizer(read_text(root / "san_err.txt", 400000))
     except Exception as exc:  # the checker must never take the trace down with it

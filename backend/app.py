@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from trace_capture import capture  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, find_tools, tool_version  # noqa: E402
+import sandbox  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -58,6 +59,8 @@ MAX_QUEUE = int(os.environ.get("CODEVIZ_MAX_QUEUE", "8"))
 # Refuse new runs (503 low_disk) when the temp folder's disk has less free space than this. Each run may write up to
 # 16 MiB per recording file; the disk filling up silently broke every run in one test session.
 MIN_FREE_BYTES = int(os.environ.get("CODEVIZ_MIN_FREE_MB", "512")) * 1024 * 1024
+# CODEVIZ_PUBLIC=1 marks a deployment reachable by other people. It refuses to start unless user code is sandboxed.
+PUBLIC = os.environ.get("CODEVIZ_PUBLIC") == "1"
 BASELINE_PYTHON = (3, 12)   # traces (line numbers, steps) differ between Python versions
 
 
@@ -222,11 +225,20 @@ def acquire_token_file(path):
 
 
 def self_check():
-    """Log what this server will run with, and warn about setups known to change recordings."""
+    """Log what this server will run with, and warn about setups known to change recordings.
+    Raises RuntimeError (the server does not start) when a public deployment would run code unsandboxed."""
+    box = sandbox.status()
+    if PUBLIC and not box["active"]:
+        raise RuntimeError("CODEVIZ_PUBLIC=1 needs the sandbox: install bubblewrap (bwrap), make sure unprivileged user "
+                           "namespaces are allowed, and do not set CODEVIZ_SANDBOX=off. Refusing to start.")
+    if not box["active"]:
+        log.warning("User code is NOT sandboxed (CODEVIZ_SANDBOX=%s, bwrap available: %s). Run trusted programs only.",
+                    box["mode"], box["available"])
     gdb, gpp = find_tools()
     log.info(json.dumps({"event": "startup", "python": sys.version.split()[0],
                          "gpp": tool_version(gpp) if gpp else None, "gdb": tool_version(gdb) if gdb else None,
-                         "max_runs": MAX_CONCURRENT_RUNS, "max_queue": MAX_QUEUE, "queue_wait_s": QUEUE_WAIT}))
+                         "max_runs": MAX_CONCURRENT_RUNS, "max_queue": MAX_QUEUE, "queue_wait_s": QUEUE_WAIT,
+                         "sandbox": box, "public": PUBLIC}))
     if sys.version_info[:2] != BASELINE_PYTHON:
         log.warning("Python %s is not the %d.%d baseline: recorded line numbers and steps can differ from the "
                     "committed examples.", sys.version.split()[0], *BASELINE_PYTHON)
@@ -347,7 +359,8 @@ def cpp_status():
 @app.get("/api/health")
 def health():
     """Liveness: the process answers. Cheap; use /api/ready to decide whether to send it work."""
-    return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status()}
+    return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
+            "sandbox": sandbox.status()}
 
 
 def temp_writable():
@@ -363,7 +376,9 @@ def ready():
     """Readiness: can this server take a run right now? 503 with the failing checks when not. C++ missing is
     reported but does not make the server unready (Python still works)."""
     free = free_disk_bytes()
-    checks = {"disk": free >= MIN_FREE_BYTES, "temp_writable": temp_writable(), "queue": _waiting < MAX_QUEUE}
+    box = sandbox.status()
+    checks = {"disk": free >= MIN_FREE_BYTES, "temp_writable": temp_writable(), "queue": _waiting < MAX_QUEUE,
+              "sandbox": box["active"] or box["mode"] == "off" and not PUBLIC}
     body = {"ready": all(checks.values()), "checks": checks, "free_disk_mb": free // 1048576,
             "waiting": _waiting, "cpp": cpp_status()}
     return JSONResponse(body, status_code=200 if body["ready"] else 503)
@@ -422,6 +437,10 @@ def trace(req: TraceRequest, request: Request):
                 result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled)
         except ValueError as exc:  # size limits checked in bytes by the launchers
             return fail(413, "too_large", str(exc), rid)
+        except sandbox.SandboxUnavailable:
+            log.error(json.dumps({"event": "refused", "request_id": rid, "reason": "sandbox_unavailable"}))
+            return fail(503, "sandbox_unavailable", "The server cannot isolate programs right now, so it is not running them.",
+                        rid, headers={"Retry-After": "60"})
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
             log.exception("Tracer failed (language=%s, request %s)", req.language, rid)
             return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.", rid)

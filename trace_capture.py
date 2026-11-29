@@ -10,6 +10,8 @@ import tempfile
 import time
 import select
 
+import sandbox
+
 SCHEMA = "codeviz.trace/1.0"
 
 
@@ -73,7 +75,7 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
         env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
         with (root / "worker.log").open("wb") as log:
             proc = subprocess.Popen(
-                [sys.executable, "-I", str(worker), str(root)], cwd=root,
+                sandbox.wrap([sys.executable, "-I", str(worker), str(root)], rw=[root], ro=[worker], home=root), cwd=root,
                 env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 start_new_session=(os.name == "posix"),
             )

@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -818,6 +819,8 @@ class BrokenTracer(unittest.TestCase):
         self.assertLess(time.time() - t0, 8)
         json.dumps(r, allow_nan=False)
 
+    # The process-group guard itself, without the sandbox (which would also stop the write to a folder outside it).
+    @mock.patch.dict(os.environ, {"CODEVIZ_SANDBOX": "off"})
     def test_version_check_cannot_flood_or_outlive_its_time(self):
         # `gdb --version` runs whatever CODEVIZ_GDB names. A program that floods a file from a background
         # child must be stopped as a group, and the file must stay under the file-size limit.
@@ -834,6 +837,8 @@ class BrokenTracer(unittest.TestCase):
         self.assertEqual(size, after)
         self.assertLessEqual(after, cpp_trace.VERSION_FILE_BYTES)
 
+    # The process-group guard itself, without the sandbox (which would also stop the write to a folder outside it).
+    @mock.patch.dict(os.environ, {"CODEVIZ_SANDBOX": "off"})
     def test_version_check_cannot_leave_a_flooding_child_behind(self):
         # A tool that starts a background writer when asked for --version: the writer must die with the
         # timeout, may write only a capped amount, and only inside a throwaway folder (never the server's cwd).

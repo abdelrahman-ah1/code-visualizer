@@ -12,9 +12,14 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: frontend/package-lock.json }
       # System Python 3.12, not setup-python: setup-python puts its own libpython on LD_LIBRARY_PATH, and Ubuntu's gdb
       # then runs its embedded Python against a mixed install: every C++ trace died with "No module named 'math'".
-      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv
+      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv bubblewrap
+      # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor by default; the sandbox (bwrap) needs them.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt pytest
+      # CODEVIZ_SANDBOX=on: every run must be sandboxed, so a broken sandbox fails CI instead of being skipped.
       - run: .venv/bin/python -m pytest -q test_trace.py backend/tests
+        env:
+          CODEVIZ_SANDBOX: 'on'
       - run: npm ci
         working-directory: frontend
       - run: npx tsc --noEmit
@@ -28,3 +33,4 @@ jobs:
         working-directory: frontend
         env:
           CODEVIZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          CODEVIZ_SANDBOX: 'on'

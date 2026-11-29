@@ -2,7 +2,19 @@
 
 A small FastAPI server that runs the existing tracer once and returns the trace JSON. It does no layout and keeps no state. The browser replays the result.
 
-**Local use only, trusted programs only.** Traced code runs as your user and can read files and use the network. The server binds to `127.0.0.1`, refuses any request whose Host or Origin is not local, and is not a sandbox. Never expose it publicly, never bind it to `0.0.0.0`, never run other people's code.
+**Local use only, trusted programs only.** The server binds to `127.0.0.1` and refuses any request whose Host or Origin is not local. On Linux with bubblewrap it sandboxes the programs it runs (see **Sandbox** below); without it, traced code runs as your user and can read files and use the network. Never expose it publicly, never bind it to `0.0.0.0`, never run other people's code: accounts and rate limits do not exist yet.
+
+## Sandbox
+
+On Linux, every process that runs user code (the Python worker, g++, gdb with the traced program, the sanitizer run, even `gdb --version`) is started inside [bubblewrap](https://github.com/containers/bubblewrap) by `sandbox.py`. Inside, a program sees the system's `/usr` read-only, its own work folder read-write, the one tracer script it runs read-only, and a private `/proc`, `/dev` and 16 MiB `/tmp`. It has no network, cannot see other processes, has no capabilities and runs as uid 65534. It cannot see `/home`, `/root`, the repository or the session token, and the sandbox's own root is read-only. The launchers' CPU, memory and file-size limits still apply, and on timeout everything inside is killed. Cost: about 15 ms per Python run.
+
+| `CODEVIZ_SANDBOX` | Behaviour |
+|---|---|
+| `auto` (default) | Sandbox when bwrap is installed and works; otherwise run unsandboxed and log a warning |
+| `on` | Always sandbox; a run gets 503 `sandbox_unavailable` if bwrap cannot be used |
+| `off` | Never sandbox (trusted local use only) |
+
+`CODEVIZ_PUBLIC=1` marks a deployment other people can reach: the server refuses to start unless the sandbox is active. `GET /api/health` and the startup log report `sandbox: {mode, available, active}`, and `/api/ready` has a `sandbox` check. bwrap needs unprivileged user namespaces; on Ubuntu 23.10+ AppArmor blocks them by default (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, or an AppArmor profile for bwrap).
 
 ## Run it
 
@@ -38,6 +50,7 @@ Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (de
 | 429 | `busy` | every run slot (`CODEVIZ_MAX_RUNS`, default 2) stayed busy for `CODEVIZ_QUEUE_WAIT` seconds (default 3), or `CODEVIZ_MAX_QUEUE` requests (default 8) were already waiting. Has `Retry-After`. |
 | 500 | `tracer_failed`, `internal_error` | a bug in the launcher or server; details are in the server log only |
 | 503 | `low_disk` | less than `CODEVIZ_MIN_FREE_MB` (default 512) free in the temp folder. Has `Retry-After`. |
+| 503 | `sandbox_unavailable` | `CODEVIZ_SANDBOX=on` but bwrap cannot create a sandbox. Has `Retry-After`. |
 
 Error bodies are `{"error": {"code", "message", "request_id"}}`. Every response carries `X-Request-Id` (a well-formed incoming `X-Request-Id` is kept), and the server logs one JSON line per run with the same id, the status, timings and size, so a user can quote the id in a report.
 

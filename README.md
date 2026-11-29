@@ -4,7 +4,7 @@ An interactive web app that records the execution of unmodified **Python** or **
 
 Status: Milestones 1 to 6 are done. See `plan.md` for the roadmap.
 
-> **Local use only, trusted programs only.** Traced code runs as your OS user and can read files and use the network. A separate process, resource limits and a temporary working directory are not a sandbox. Do not expose the backend publicly or run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
+> **Local use only, trusted programs only.** On Linux with `bubblewrap` installed, traced programs run in a sandbox (no network, no access to your files, see `backend/README.md`); without it they run as your OS user and can read files and use the network. The server is not ready to be exposed publicly yet (no accounts or rate limits), so do not run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
 
 ## How it works
 
@@ -36,7 +36,7 @@ Replay happens entirely in the browser from saved snapshots. Stepping back never
 
 ## Quick start
 
-Requirements: Python 3.12, Node 22.12 or newer. For C++ also `g++` and `gdb` (Linux verified; on Windows use WSL, see `WSL_SETUP.md`).
+Requirements: Python 3.12, Node 22.12 or newer. For C++ also `g++` and `gdb` (Linux verified; on Windows use WSL, see `WSL_SETUP.md`). Recommended on Linux: `bubblewrap` (`sudo apt install bubblewrap`), which sandboxes the programs you run.
 
 ```sh
 # Backend, from the repository root
