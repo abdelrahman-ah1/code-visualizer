@@ -135,9 +135,29 @@ def reg(name):
     return int(gdb.selected_frame().read_register(name).cast(gdb.lookup_type("unsigned long")))
 
 
+_PROGRAM_FILES = {}
+
+
+def in_program(objfile):
+    """Is this objfile the traced program itself (not a shared library or another file's debug information)?"""
+    if objfile is None:
+        return False
+    hit = _PROGRAM_FILES.get(objfile.filename)
+    if hit is None:
+        program = gdb.current_progspace().filename
+        hit = _PROGRAM_FILES[objfile.filename] = bool(program) and os.path.realpath(objfile.filename) == os.path.realpath(program)
+    return hit
+
+
 def caller_has_source():
+    """Is the allocator's caller the program's own code? Library code can have source too: with the C library's debug
+    symbols installed (Ubuntu 24.04 installs them with gdb), the malloc inside fopen came from glibc's own source, and
+    FILE* looked like an array of two FILEs inside a block the program never allocated."""
     older = gdb.newest_frame().older()
-    return older is not None and older.find_sal().symtab is not None
+    if older is None:
+        return False
+    symtab = older.find_sal().symtab
+    return symtab is not None and in_program(symtab.objfile)
 
 
 class AllocBreak(gdb.Breakpoint):
@@ -580,7 +600,9 @@ class Encoder:
         return self.pointee(addr, v.dereference(), tname, depth, ptr_target=target)
 
     def freed(self, rec, addr, target, tname):
-        key = ("f", rec["serial"], addr - rec["start"], str(target))
+        # The same key as the live block (pointee): one object keeps one id and becomes freed, so the viewer can say
+        # "was freed" and keep its box in place, instead of showing a new object where the old one was.
+        key = ("h", rec["serial"], addr - rec["start"], str(target))
         nid = self.ids.get(key)
         if nid is None:
             self.next_id += 1
@@ -756,6 +778,9 @@ class Encoder:
                     self.own(val)
                     node["opaque"] = True
                     return
+                if drawn_closed(t):
+                    node["opaque"] = True                   # "contents not captured", like a library std:: object
+                    return
                 node["fields"] = {}
                 self.add_fields(node, val, t, depth, prefix="")
             else:                                           # a lone int, double, pointer...
@@ -815,6 +840,44 @@ def at_closing_brace(frame, line):
         return False
     fn = frame.function()
     return fn is None or fn.line != close
+
+
+_RESERVED = re.compile(r"^(?:_[A-Z]|__)")
+_CLOSED = {}
+
+
+def drawn_closed(t):
+    """True for a struct or union the C or C++ library keeps to itself: drawn as a closed box, not opened field by field.
+
+    - Declared but never defined (an incomplete type, such as `struct Opaque;`): there is nothing to show, and an open
+      box would claim it is empty.
+    - Defined only in another file's debug information. With the C library's debug symbols installed (Ubuntu 24.04
+      installs them together with gdb) gdb completes types the program only declared, and a FILE* opened into a dozen
+      internal structs (_IO_wide_data, _IO_codecvt, _IO_jump_t...). The same program now draws the same either way.
+    - A name reserved for the implementation (an underscore and a capital letter, or two underscores, as in _IO_FILE
+      behind FILE) that is not defined in the user's file. `typedef struct _Node {...} Node;` in the user's own code
+      stays open; public library structs such as `struct tm` stay open too."""
+    name = t.tag or t.name or ""
+    objfile = getattr(t, "objfile", None)               # gdb 9 and later
+    key = (name, objfile.filename if objfile is not None else None, t.sizeof)
+    hit = _CLOSED.get(key)
+    if hit is None:
+        hit = _CLOSED[key] = _library_internal(t, name, objfile)
+    return hit
+
+
+def _library_internal(t, name, objfile):
+    try:
+        if t.sizeof == 0 and not t.fields():
+            return True
+        if objfile is not None and not in_program(objfile):
+            return True
+        if name and _RESERVED.match(name):
+            sym = gdb.lookup_symbol(name, domain=gdb.SYMBOL_STRUCT_DOMAIN)[0]
+            return not (sym is not None and sym.symtab is not None and _in_source(sym.symtab))
+    except (gdb.error, RuntimeError, AttributeError):
+        pass
+    return False
 
 
 def is_user(frame):

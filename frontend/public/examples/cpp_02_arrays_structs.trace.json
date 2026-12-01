@@ -2593,7 +2593,7 @@
       },
       "heap": {
        "kind": "ref",
-       "id": "o5"
+       "id": "o3"
       },
       "ratio": {
        "kind": "scalar",
@@ -2660,7 +2660,7 @@
       }
      }
     },
-    "o5": {
+    "o3": {
      "type": "int",
      "opaque": true,
      "freed": true,
@@ -2708,7 +2708,7 @@
       },
       "heap": {
        "kind": "ref",
-       "id": "o5"
+       "id": "o3"
       },
       "ratio": {
        "kind": "scalar",
@@ -2775,7 +2775,7 @@
       }
      }
     },
-    "o5": {
+    "o3": {
      "type": "int",
      "opaque": true,
      "freed": true,
@@ -2811,8 +2811,8 @@
    "column": 10
   }
  ],
- "compile_ms": 325.1,
- "trace_ms": 387.2,
+ "compile_ms": 386.2,
+ "trace_ms": 387.8,
  "status": "ok",
  "complete": true,
  "stdout": "17 4.25\n",

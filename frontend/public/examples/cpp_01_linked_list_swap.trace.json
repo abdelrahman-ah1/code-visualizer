@@ -2227,7 +2227,7 @@
      "locals": {
       "head": {
        "kind": "ref",
-       "id": "o4"
+       "id": "o2"
       },
       "next": {
        "kind": "ref",
@@ -2237,7 +2237,7 @@
     }
    ],
    "heap": {
-    "o4": {
+    "o2": {
      "type": "Node",
      "opaque": true,
      "freed": true,
@@ -2470,7 +2470,7 @@
      "locals": {
       "head": {
        "kind": "ref",
-       "id": "o5"
+       "id": "o3"
       },
       "next": {
        "kind": "ref",
@@ -2480,7 +2480,7 @@
     }
    ],
    "heap": {
-    "o5": {
+    "o3": {
      "type": "Node",
      "opaque": true,
      "freed": true,
@@ -2650,7 +2650,7 @@
      "locals": {
       "head": {
        "kind": "ref",
-       "id": "o6"
+       "id": "o1"
       },
       "next": {
        "kind": "scalar",
@@ -2661,7 +2661,7 @@
     }
    ],
    "heap": {
-    "o6": {
+    "o1": {
      "type": "Node",
      "opaque": true,
      "freed": true,
@@ -2749,8 +2749,8 @@
   }
  ],
  "diagnostics": [],
- "compile_ms": 366.6,
- "trace_ms": 431.0,
+ "compile_ms": 365.7,
+ "trace_ms": 491.2,
  "status": "ok",
  "complete": true,
  "stdout": "20 10 30 \n",

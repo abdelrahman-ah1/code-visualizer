@@ -70,6 +70,8 @@ unsupported visualization (opaque nodes, truncation markers), and undetectable l
 
 ## Lifetime tracking limits
 - "Freed" is observed: breakpoints on operator new/delete/malloc/free after main starts. Not inferred.
+- malloc, calloc and free count only when the program's own code calls them: a malloc made inside the C library (by
+  fopen, for example) is the library's, even when the library's debug symbols are installed.
 - Not tracked: memory allocated before main, custom allocators, realloc, arena/pool allocations.
 - Pointers into the middle of a block get an approximate node.
 - Stack object IDs are tied to the call-stack frame, so a reused stack slot gets a new ID.
@@ -81,6 +83,12 @@ unsupported visualization (opaque nodes, truncation markers), and undetectable l
 ## Visualization limits
 std::string is shown as a value and std::vector as an array (libstdc++ pretty printers, experimental).
 Other STL types (map, set, list, unique_ptr...) are opaque. Limits: 32 frames, 300 heap nodes, 40 items per node, 40 locals.
+Structs the C or C++ library keeps to itself are drawn as closed boxes ("contents not captured"), not field by field: a
+name reserved for the implementation (`_IO_FILE` behind `FILE*`) that the user's file does not define, a type defined
+only in another file's debug information, and a type that is declared but never defined. The user's own structs stay
+open, even with such names (`typedef struct _Node {...} Node;`), and so do public library structs such as `struct tm`.
+So a program draws the same whether or not the C library's debug symbols are installed (Ubuntu 24.04 installs them
+with gdb; before, a FILE* opened into a dozen internal structs there).
 
 ## Crash containment (reliability protection, NOT a security sandbox)
 Process groups, CPU/file-size/core rlimits, 6 GiB address-space cap on the tracer tree, kill on timeout, output-size

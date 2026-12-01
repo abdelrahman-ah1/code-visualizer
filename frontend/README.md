@@ -71,21 +71,21 @@ To run all tests: `npm test` (unit), and `npm run test:ui` (Chrome; it starts bo
 - Five new bundled examples (11 to 15) with their Python in `frontend/programs/`. They are recorded by the repo's own `trace_capture.py` (see `make_examples.py`).
 - The trace format and the M1 files are untouched.
 
-## Add this pack to the repo
+## Changing the frontend
 
-This pack is the whole `frontend` folder again, so it replaces the M3 one. Easiest way: delete your local `frontend` folder, extract the new one in its place, then commit. Files that are new or changed in M3 are listed in `docs/frontend/WALKTHROUGH.md`.
+Work on a branch and open a pull request; CI (`.github/workflows/ci.yml`) runs the type check, the unit tests and the browser tests on every push. To run them yourself first, from this folder:
 
+```sh
+npx tsc --noEmit        # types
+npx vitest run          # unit tests
+npx playwright test     # browser tests (starts the dev server and the backend; see "Checks" below)
+```
 
-1. Extract the ZIP. It contains one `frontend` folder.
-2. Open the repository root on GitHub, choose **Add file → Upload files** and drag the entire extracted `frontend` folder into the upload area. Do not upload the ZIP itself.
-3. Before committing, confirm the paths begin with `frontend/`, not `frontend/frontend/` or a numbered filename. No existing root file needs replacing.
-4. Pull the changes on your laptop (or download a fresh repository ZIP). Open that repository folder in your editor.
-
-The old root README describes M1 only. Use this README for M2. This pack does not mark roadmap checkboxes or alter earlier documents.
+`docs/frontend/WALKTHROUGH.md` (repository root) explains each file. The bundled recordings in `public/examples/` are written by `make_examples.py`, never by hand.
 
 ## Run on your laptop
 
-Install the current Node.js LTS from https://nodejs.org/ if Node is missing. This pack requires Node 22.12 or later. First check:
+Install the current Node.js LTS from https://nodejs.org/ if Node is missing. The frontend requires Node 22.12 or later (`engines` in `package.json`). First check:
 
 ```sh
 node --version
@@ -130,9 +130,9 @@ If scripts are blocked in Windows PowerShell, use `npm.cmd` in place of `npm`, o
 
 The bundled examples in `public/examples/` are real recordings made by the repository's own tracers with `make_examples.py` (repository root), never hand-edited states. Their embedded runtime (Python, g++ and gdb versions) is displayed as recorded. The menu of examples lives in `src/examples.ts`; a unit test checks it names exactly the files in `public/examples/`.
 
-## Import your own M1 recording
+## Open your own recording
 
-You do not need to rerun Python to explore the built-in recordings. Your own local week-1 check is still a separate step; this pack does not assume you completed it.
+You do not need to rerun Python to explore the built-in recordings. To open a recording of your own program without the backend, make it with the command-line tracer.
 
 In a second terminal, from the repository root (outside `frontend`):
 
@@ -161,7 +161,7 @@ npm run test:ui
 
 The last two commands are optional for normal use, required for browser tests. Playwright's Chromium download needs internet and extra disk space. A Linux developer with Chrome installed can instead run `CHROME_BIN=/usr/bin/google-chrome npm run test:ui`. The normal browser test command starts and stops its own development server.
 
-`npm run build` type-checks and creates `dist/`. To inspect that production build, run `npm run preview`. Do not upload `node_modules`, `dist`, `test-results` or `playwright-report` to GitHub.
+`npm run build` type-checks and creates `dist/`. To inspect that production build, run `npm run preview`. `node_modules`, `dist`, `test-results` and `playwright-report` are generated, and `.gitignore` keeps them out of commits.
 
 ## What M2 does and does not do
 
