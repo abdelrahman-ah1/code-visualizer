@@ -64,7 +64,7 @@ tail.next = head
 ```
 
 1. Click the card **Linked list insert**.
-2. In the Source panel, click line number **8** to set a breakpoint, then press **Break ▸**. You should see
+2. In the Source panel, click line number **8** to set a breakpoint, then press **Breakpoint ▸**. You should see
    `Breakpoint · line 8`. The list still reads 1 (head) → 2 (prev) → 4 → None; node 3 (`new`) already exists and points
    at 4, but no node links to it yet.
 3. Press **Next**: line 8 has now run. "What this step did" says `o2.next now points to Node o4 (was o1)` (node 3 is
@@ -96,7 +96,7 @@ print(answer)
    away and the recording opens at its first step.
 2. Click line number **9** (`memo[n] = result`) to set a breakpoint.
 3. Open the **Watch** tab, type `result` and press **Add watch**.
-4. Press **Break ▸** again and again. Each stop is just before line 9 stores a result, deepest call first. You should
+4. Press **Breakpoint ▸** again and again. Each stop is just before line 9 stores a result, deepest call first. You should
    see the watch show `1`, `2`, `3`, `5`, `8`, `13`, `21`: the Fibonacci numbers for n = 2 to 8, each computed once
    because the memo answers every repeated call.
 5. Press **Last**. The stdout panel shows `21`.
@@ -129,7 +129,7 @@ int main() {
 
 ## Share a recording (optional)
 
-With any recording open, press **Export session (.html)**. The saved file replays offline in any browser, with no
+With any recording open, press **Save or share**, then **Export session (.html)**. The saved file replays offline in any browser, with no
 backend and no network access (`frontend/tests/session.spec.ts` checks this). It contains the code, every recorded
 value and the output, so share it only where that is fine.
 

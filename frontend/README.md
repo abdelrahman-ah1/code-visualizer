@@ -24,7 +24,7 @@ These sit on top of M4 below; the trace format is unchanged and everything is re
 
 - **Write code.** A new panel at the top has a code editor (plain textarea with line numbers, no editor library), an example menu (the fixtures, the M3 programs and four new ones), optional program input, an event limit (500, 1000, 2000) and a time limit (2, 5, 10 seconds). **Run and record** (or Ctrl+Enter) sends the code to the local backend and replays the result. The status chip shows "Backend online" or "Backend offline".
 - **The backend** is a small FastAPI server in `backend/` (see `backend/README.md`). It runs the existing tracer once and returns the trace. It is for trusted programs on your own computer only.
-- **Breakpoints.** Click a line number in the source panel (or focus it and press Enter). Play now stops just before that line runs. **Previous breakpoint** and **Next breakpoint** jump between stops. A breakpoint stops at every recorded `line` event on that line, which is a snapshot taken before the line executes. Lines that never ran in this recording are listed instead of silently ignored. Breakpoints stay when you re-run edited code and are cleared when you open a different recording.
+- **Breakpoints.** Click a line number in the source panel (or focus it and press Enter). Play now stops just before that line runs. **◂ Breakpoint** and **Breakpoint ▸** (shown once a breakpoint stops somewhere) jump between stops. A breakpoint stops at every recorded `line` event on that line, which is a snapshot taken before the line executes. Lines that never ran in this recording are listed instead of silently ignored. Breakpoints stay when you re-run edited code and are cleared when you open a different recording.
 - **Watch.** Type a variable or path such as `total`, `head.next.value` or `items[0]` and press Add watch. Each watch shows its value at the current step, says "Changed at this step" when it differs from the previous step, and has Previous change / Next change buttons. Nothing is evaluated: values are read from the saved snapshots, so a watch can never run code. Name lookup follows Python: the current function's variables first, then the module's.
 - **Saved recordings still work** with the backend off, and exported session files still open offline. A session file now also has breakpoints and watch, but no editor and no Run.
 - **Honest failures.** An uncaught exception, timeout, event limit and unsupported construct all come back as recordings with their real status. A busy backend (HTTP 429), a rejected request, a server error or a missing backend each show a clear message and never replace the recording on screen.
@@ -49,13 +49,13 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173 (or http://localhost:5173), pick **Example program, 17 reverse linked list**, press **Run and record**, click the line number `10`, press **Next breakpoint** twice, and add the watches `cur.value` and `prev`.
+Open http://127.0.0.1:5173 (or http://localhost:5173), pick **Example program, 17 reverse linked list**, press **Run and record**, click the line number `10`, press **Breakpoint ▸** twice, and add the watches `cur.value` and `prev`.
 
 To run all tests: `npm test` (unit), and `npm run test:ui` (Chrome; it starts both servers itself, using `CODEVIZ_PYTHON` to pick the Python that has the backend installed, for example `CODEVIZ_PYTHON=../.venv/bin/python npm run test:ui`).
 
 ## What was new in M3.5
 
-- An **Export session (.html)** button appears under the recording name once a trace is loaded. It downloads one file, for example `12_linked_list_insert.session.html`.
+- **Save or share → Export session (.html)**, next to the recording name once a trace is loaded (the menu also saves the recording as .json.gz). It downloads one file, for example `12_linked_list_insert.session.html`.
 - Double-click that file (or drag it into any modern browser). It replays the recording with no server, no internet and no install. It opens in a "Shared session" view: no example menu, no file picker, no export button. Everything else (stepping, structures, dark mode) works as before.
 - The file contains the replay app itself plus the recording: the program source, every captured value and the program output. It contains nothing else, no file paths, no credentials. **Whoever receives the file can read all of it**, so share it only when you are happy to share the code and its output. The app says this next to the button and inside the shared view.
 - The file blocks all network access by itself (a Content-Security-Policy with `default-src 'none'`), and the source and output are inserted as text, never as markup.
@@ -107,7 +107,7 @@ If scripts are blocked in Windows PowerShell, use `npm.cmd` in place of `npm`, o
 
 ## Try M3.5 first
 
-1. Run `npm run dev`, pick `12 linked list insert`, click **Export session (.html)**. Your browser saves the file.
+1. Run `npm run dev`, pick `12 linked list insert`, click **Save or share**, then **Export session (.html)**. Your browser saves the file.
 2. Turn off Wi-Fi if you like, then open the saved file straight from your Downloads folder. Click Last: the list is spliced and the tail points back to the head.
 3. Open `sample-sessions/12_linked_list_insert.session.html` the same way.
 4. Production check: `npm run build` also writes `dist/session-template.html`, the file the export starts from.

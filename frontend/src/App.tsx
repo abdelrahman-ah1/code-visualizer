@@ -11,6 +11,7 @@ import { encodeNodePool } from './nodepool';
 import { GZIP_EXT, gunzipText, gzipSupported, gzipText, isGzip } from './gzip';
 import { MAX_WATCHES, parseWatch } from './watch';
 import { Info } from './components/Info';
+import { ExportMenu } from './components/ExportMenu';
 import { CARDS, EXAMPLES } from './examples';
 
 // Set when this page is an exported session file: the trace is already inside the page.
@@ -233,11 +234,13 @@ export function App() {
     {busy && <p role="status">Reading trace...</p>}
     {error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
     <div id="replay">{trace ? <>
-      <div className="recording-name">{name}{!embedded && <> <button className="export" onClick={() => void exportSession()}>Export session (.html)</button>
-        {gzipSupported() && <> <button className="export" onClick={() => void saveGz()}>Save recording (.json.gz)</button> <button className="export"
-          onClick={() => void saveCompact()}>Save compact (.json.gz)</button></>}</>}</div>
+      <div className="recording-name"><span className="recording-file">{name}</span>{!embedded && <ExportMenu note={SHARE_NOTICE} actions={[
+        { label: 'Export session (.html)', what: 'One file that replays offline in any browser, nothing to install.', run: () => void exportSession() },
+        ...(gzipSupported() ? [
+          { label: 'Save recording (.json.gz)', what: 'The recording itself, compressed. Open it here again with Open trace JSON.', run: () => void saveGz() },
+          { label: 'Save compact (.json.gz)', what: 'A smaller file in the experimental node-pool format.', run: () => void saveCompact() },
+        ] : [])]}/>}</div>
       {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
-      {!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}
       {runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}
       {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
       {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"

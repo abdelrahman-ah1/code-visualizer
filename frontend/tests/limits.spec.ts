@@ -22,6 +22,7 @@ test('a capped recording is never shown as a finished run, and it saves/reopens 
   // gzip affordances visible together: open control, both save buttons
   await page.locator('.loader').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/gzip-ui-capped.png`, fullPage: false });
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recording (.json.gz)' }).click()]);
   await dl.saveAs('test-results/capped.json.gz');
   await page.reload();

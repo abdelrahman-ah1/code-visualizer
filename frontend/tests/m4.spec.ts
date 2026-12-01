@@ -55,7 +55,7 @@ test('failed runs are shown honestly, never as success', async ({ page }) => {
 
 test('breakpoints: play stops before the line, jump buttons move between stops, keyboard toggles', async ({ page }) => {
   await runCode(page, LOOP);                                       // 10 events; line 3 is event 4, 6, 8 (1-based)
-  await expect(page.getByRole('button', { name: 'Next breakpoint' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Next breakpoint' })).toHaveCount(0);   // shown once a breakpoint stops somewhere
   await page.getByRole('button', { name: 'Breakpoint on line 3' }).click();
   await expect(page.getByRole('button', { name: 'Breakpoint on line 3' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('breakpoint-note')).toContainText('line 3');
@@ -81,7 +81,7 @@ test('a breakpoint on a line that never runs is reported', async ({ page }) => {
   await runCode(page, 'x = 1\nif x > 5:\n    x = 2\n');
   await page.getByRole('button', { name: 'Breakpoint on line 3' }).click();
   await expect(page.getByTestId('breakpoint-note')).toContainText('Never reached in this recording: 3');
-  await expect(page.getByRole('button', { name: 'Next breakpoint' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Next breakpoint' })).toHaveCount(0);   // nothing to jump to
 });
 
 test('breakpoints survive a re-run of edited code but not loading a different recording', async ({ page }) => {
@@ -190,6 +190,7 @@ test('oversized source cannot be run, and the editor tab key indents', async ({ 
 
 test('export a run as a session; the offline file replays with breakpoints and watch, no network', async ({ page, browser }) => {
   await runCode(page, LOOP);
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export session (.html)' }).click()]);
   expect(download.suggestedFilename()).toBe('editor-run.session.html');
   await download.saveAs('test-results/m4-run.session.html');

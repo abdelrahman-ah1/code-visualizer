@@ -26,7 +26,7 @@ test('Run uses node-pool/2, plain save stays v1.0 and compact save and export re
   expect(finalView).toContain('row 39');
   expect(finalView).toContain('\u00e9\uD83D\uDE00');
 
-  const save = async (name: string, file: string) => { const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); await dl.saveAs(file); return gunzipSync(readFileSync(file)).toString('utf8'); };
+  const save = async (name: string, file: string) => { await page.getByRole('button', { name: 'Save or share' }).click(); const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); await dl.saveAs(file); return gunzipSync(readFileSync(file)).toString('utf8'); };
   const plain = await save('Save recording (.json.gz)', `${OUT}/plain.json.gz`);
   const plainJson = JSON.parse(plain);
   expect(plainJson.schema_version).toBe('codeviz.trace/1.0');
@@ -54,6 +54,7 @@ test('offline export of a pooled Run opens in a fresh page with no backend and s
   await page.getByLabel(/source code/).fill(PRINTY);
   await page.getByRole('button', { name: 'Run and record' }).click();
   await page.getByText(/Step 1 of \d+/).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export session (.html)' }).click()]);
   const file = `${OUT}/export.session.html`; await dl.saveAs(file);
   const html = readFileSync(file, 'utf8');

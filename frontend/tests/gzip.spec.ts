@@ -10,12 +10,14 @@ test('open .json.gz, save it again: bytes round-trip exactly; export session sti
   await upload(page, 'mine.trace.json.gz', gzipSync(raw));
   await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
   await expect(page.locator('.recording-name')).toContainText('mine.trace.json.gz');
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recording (.json.gz)' }).click()]);
   expect(dl.suggestedFilename()).toBe('mine.json.gz');
   await dl.saveAs(`${OUT}/saved.json.gz`);
   const back = gunzipSync(readFileSync(`${OUT}/saved.json.gz`));
   expect(back.equals(raw)).toBe(true);
   await expect(page.getByTestId('export-notice')).toContainText('MiB');
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [ex] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export session (.html)' }).click()]);
   expect(ex.suggestedFilename()).toBe('mine.session.html');
   // the saved file opens again
@@ -26,6 +28,7 @@ test('plain .json still opens, and an example can be saved as .json.gz', async (
   await page.goto('/');
   await page.locator('input[type=file]').setInputFiles({ name: 'plain.json', mimeType: 'application/json', buffer: raw });
   await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recording (.json.gz)' }).click()]);
   expect(dl.suggestedFilename()).toBe('plain.json.gz');
 });
@@ -54,6 +57,7 @@ test('browser without Compression Streams: clear message, .json and export still
   await expect(page.getByRole('alert')).toContainText('cannot open .gz');
   await page.locator('input[type=file]').setInputFiles({ name: 'plain.json', mimeType: 'application/json', buffer: raw });
   await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Save or share' }).click();
   await expect(page.getByRole('button', { name: 'Save recording (.json.gz)' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export session (.html)' })).toBeVisible();
 });
