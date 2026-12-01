@@ -44,9 +44,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -79,9 +78,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -114,9 +112,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -161,9 +158,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -208,9 +204,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -267,9 +262,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -326,9 +320,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -397,9 +390,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -473,9 +465,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -532,9 +523,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -596,9 +586,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -643,9 +632,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -695,9 +683,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -730,9 +717,8 @@
      "line": 6,
      "locals": {
       "r": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 32767
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -812,8 +798,8 @@
   }
  ],
  "diagnostics": [],
- "compile_ms": 63.1,
- "trace_ms": 288.2,
+ "compile_ms": 62.6,
+ "trace_ms": 307.5,
  "status": "ok",
  "complete": true,
  "stdout": "",

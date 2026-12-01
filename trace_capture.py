@@ -50,7 +50,7 @@ def _kill_group(proc):
         proc.kill()   # Windows: no process groups here; only the worker itself is ended
 
 
-def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_json=False, pooled=False):
+def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_json=False, pooled=False, start_line=None):
     """as_json=True returns the same trace as a JSON string, splicing the worker's event lines
     without parsing and re-encoding them (the server only forwards it)."""
     if len(source.encode("utf-8")) > 65536:
@@ -59,6 +59,8 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
         raise ValueError("Input exceeds 8 KiB")
     if not 0.05 <= timeout <= 10 or not 1 <= max_events <= 2000 or not 1 <= max_output <= 65536:
         raise ValueError("Limits out of range")
+    if start_line is not None and not 1 <= start_line <= 100000:
+        raise ValueError("Start line out of range")
     worker = Path(__file__).with_name("worker.py").resolve()
     timed_out = False
     with tempfile.TemporaryDirectory(prefix="codeviz-") as folder:
@@ -66,7 +68,7 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
         (root / "request.json").write_text(json.dumps({
             "source": source, "stdin": stdin, "max_events": max_events,
             "max_output": max_output,
-            "cpu_seconds": int(timeout) + 2, "pooled": bool(pooled and as_json),
+            "cpu_seconds": int(timeout) + 2, "pooled": bool(pooled and as_json), "start_line": start_line,
         }), encoding="utf-8")
         # A fresh interpreter, temp cwd, no inherited PYTHONPATH or secret env vars.
         # This is process separation, NOT a security boundary.
@@ -130,6 +132,8 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
                 result["limit_hit"] = {"kind": "cpu_time", "limit": int(timeout) + 2}
             elif proc.returncode == -getattr(signal, "SIGXFSZ", 0):
                 result["limit_hit"] = {"kind": "recording_size", "limit": 16 * 1024 * 1024}
+        if start_line:
+            result.setdefault("start_line", start_line)   # also on a timeout or worker error, which replaced the result
         if as_json and pooled:
             def whole_lines(name):
                 p = root / (name + ".txt")

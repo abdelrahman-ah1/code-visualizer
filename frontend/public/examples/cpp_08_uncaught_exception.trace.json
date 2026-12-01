@@ -44,9 +44,8 @@
      "line": 7,
      "locals": {
       "a": {
-       "kind": "scalar",
-       "type": "int",
-       "value": -5096
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -79,9 +78,8 @@
      "line": 7,
      "locals": {
       "a": {
-       "kind": "scalar",
-       "type": "int",
-       "value": -5096
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -114,9 +112,8 @@
      "line": 7,
      "locals": {
       "a": {
-       "kind": "scalar",
-       "type": "int",
-       "value": -5096
+       "kind": "opaque",
+       "type": "uninitialised int"
       }
      }
     },
@@ -429,8 +426,8 @@
    "line": 3
   }
  ],
- "compile_ms": 244.2,
- "trace_ms": 392.6,
+ "compile_ms": 224.4,
+ "trace_ms": 410.2,
  "status": "error",
  "complete": true,
  "stdout": "",

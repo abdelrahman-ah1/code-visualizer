@@ -31,6 +31,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   const [events, setEvents] = useState(500), [timeoutChoice, setTimeoutSeconds] = useState<number | null>(null);
   const timeout = timeoutChoice ?? (language === 'cpp' ? 5 : 2); // C++ is slower to record, so it starts at 5 s unless the user picks a limit
   const [running, setRunning] = useState(false), [message, setMessage] = useState(''), [info, setInfo] = useState<RunInfo | null>(null);
+  const [startLine, setStartLine] = useState('');   // empty: record from the beginning
   const controller = useRef<AbortController | null>(null), runId = useRef(0);
 
   const check = useCallback(async () => {
@@ -51,13 +52,19 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   const size = bytesOf(source), tooBig = size > MAX_SOURCE_BYTES;
   async function run() {
     if (running || tooBig || !source.trim()) return;
+    const from = startLine.trim() ? Number(startLine) : null, lineCount = source.split('\n').length;
+    if (from !== null && !(Number.isInteger(from) && from >= 1 && from <= lineCount)) {
+      setMessage(`Start at line must be a line number from 1 to ${lineCount}, or empty to record from the beginning.`);
+      return;
+    }
     const id = ++runId.current, abort = new AbortController();
     controller.current = abort; setRunning(true); setMessage(''); setInfo(null);
     const started = performance.now();
     try {
       const response = await fetch('/api/trace', {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: abort.signal,
-        body: JSON.stringify({ source, stdin, language, timeout, max_events: events, ...(language === 'python' ? { pooled: true } : {}) })
+        body: JSON.stringify({ source, stdin, language, timeout, max_events: events, ...(language === 'python' ? { pooled: true } : {}),
+          ...(from !== null ? { start_line: from } : {}) })
       });
       const text = await response.text();
       if (id !== runId.current) return;
@@ -92,6 +99,11 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
         {EVENT_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
       <label className="example-label">Time limit<select aria-label="Time limit" value={timeout} onChange={(e) => setTimeoutSeconds(Number(e.target.value))}>
         {TIMEOUT_CHOICES.map((n) => <option key={n} value={n}>{n} s</option>)}</select></label>
+      <label className="example-label start-line">Start at line<input aria-label="Start at line" data-testid="start-line" type="number" min={1}
+        inputMode="numeric" placeholder="1" value={startLine} onChange={(e) => setStartLine(e.target.value)}/>
+        <Info label="About Start at line">Records only from the first time this line is about to run. Everything before it runs at full speed
+          without being recorded and uses none of the event limit; the first step shows the state at that point. Leave it empty to record
+          from the beginning.</Info></label>
     </div>
     {!collapsed && <CodeEditor value={source} onChange={onSource} onRun={() => void run()} label={`${LANGUAGE_NAMES[language]} source code`}/>}
     {!collapsed && <details className="stdin"><summary>Program input (stdin){stdin ? ' · set' : ''}</summary>

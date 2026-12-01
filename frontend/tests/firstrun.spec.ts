@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 // UI step 3: one-click example cards on the first screen.
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
-test('six example cards; one click opens the recording and puts its code in the editor', async ({ page }) => {
-  await expect(page.locator('.example-card')).toHaveCount(6);
+test('nine example cards; one click opens the recording and puts its code in the editor', async ({ page }) => {
+  await expect(page.locator('.example-card')).toHaveCount(9);
   await page.locator('.welcome').screenshot({ path: `${process.env.SHOTS_DIR || 'test-results/screens'}/welcome-cards.png` });
   await page.getByRole('button', { name: 'Explore recursion tree example' }).click();
   await expect(page.locator('.recording-name')).toContainText('17_fibonacci_tree');

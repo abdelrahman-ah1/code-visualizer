@@ -167,6 +167,7 @@ class TraceRequest(BaseModel):
     timeout: Optional[float] = Field(default=None, ge=0.05, le=10)   # default: 2 s Python, 5 s C++
     max_events: int = Field(default=500, ge=1, le=2000)
     pooled: bool = False   # Python only: answer in node-pool/2 (each distinct node written once); default is the plain 1.0 shape
+    start_line: Optional[int] = Field(default=None, ge=1, le=100000)   # record only from the first time this line is about to run
 
 
 class CountRequest(BaseModel):
@@ -228,9 +229,10 @@ def trace(req: TraceRequest):
         started = time.perf_counter()
         try:
             if req.language == "cpp":
-                result = capture_cpp(req.source, req.stdin, req.timeout or 5.0, req.max_events)
+                result = capture_cpp(req.source, req.stdin, req.timeout or 5.0, req.max_events, start_line=req.start_line)
             else:
-                result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled)
+                result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled,
+                                 start_line=req.start_line)
         except ValueError as exc:  # size limits checked in bytes by the launchers
             return fail(413, "too_large", str(exc))
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up

@@ -105,4 +105,13 @@ describe('edge cases', () => {
     const tree = buildCallTree([ev(0, 'line', ['<module>', 'outer', 'inner'])]);
     expect(tree.nodes.map((n) => n.fn)).toEqual(['<module>', 'outer', 'inner']);
   });
+  it('calls already running when a recording starts partway show no arguments and repeat nothing', () => {
+    // Start at a line inside fib(2), called from fib(3): by then fib(2)'s locals are not its arguments.
+    const events = [ev(0, 'line', ['<module>', 'fib', 'fib'], {}, { n: int(2), half: int(1) }),
+      ev(1, 'call', ['<module>', 'fib', 'fib', 'fib'], {}, { n: int(1) }), ev(2, 'return', ['<module>', 'fib', 'fib', 'fib'], { return_value: int(1) }),
+      ev(3, 'call', ['<module>', 'fib', 'fib', 'fib'], {}, { n: int(1) })];
+    const tree = buildCallTree(events);
+    expect(tree.nodes.map((n) => callLabel(n, events))).toEqual(['program', 'fib(…)', 'fib(…)', 'fib(n=1)', 'fib(n=1)']);
+    expect(tree.nodes.map((n) => n.repeatOf)).toEqual([undefined, undefined, undefined, undefined, 3]);
+  });
 });

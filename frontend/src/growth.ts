@@ -92,6 +92,18 @@ function line(xs: number[], ys: number[]): { a: number; b: number } | null {
   const b = sxy / sxx;
   return b > 0 ? { a: my - b * mx, b } : null;
 }
+// Least squares with three terms (rows of [1, n, shape(n)]), by the normal equations; null when they are singular.
+function solve3(rows: number[][], ys: number[]): number[] | null {
+  const m = [0, 1, 2].map((i) => [0, 1, 2].map((j) => rows.reduce((s, r) => s + r[i] * r[j], 0)).concat(rows.reduce((s, r, k) => s + r[i] * ys[k], 0)));
+  for (let col = 0; col < 3; col++) {
+    const piv = [col, col + 1, col + 2].filter((r) => r < 3).reduce((x, y) => (Math.abs(m[y][col]) > Math.abs(m[x][col]) ? y : x));
+    if (Math.abs(m[piv][col]) < 1e-12) return null;
+    [m[col], m[piv]] = [m[piv], m[col]];
+    for (let r = 0; r < 3; r++) if (r !== col) { const f = m[r][col] / m[col][col]; for (let k = col; k < 4; k++) m[r][k] -= f * m[col][k]; }
+  }
+  return [0, 1, 2].map((i) => m[i][3] / m[i][i]);
+}
+
 // Root-mean-square distance in logarithms: a curve is judged by how far off it is in proportion, so a miss of 10% counts
 // the same at every size, and a curve that predicts no work or less (possible with the offset a) is ruled out.
 const logError = (pts: Point[], f: (n: number) => number) =>
@@ -106,11 +118,26 @@ export function fitGrowth(points: readonly Point[]): Growth {
   const ys = pts.map((p) => p.work);
   const mean = ys.reduce((s, y) => s + y, 0) / Math.max(1, ys.length);
   fits.push({ model: 'constant', a: mean, b: 0, error: logError(pts, () => mean), predict: () => mean });
-  for (const model of ['log n', 'n', 'n log n', 'n²', 'n³'] as const) {
+  for (const model of ['log n', 'n'] as const) {
     const shape = SHAPES[model], ab = line(pts.map((p) => shape(p.n)), ys);
     if (!ab) continue;
     const predict = (n: number) => ab.a + ab.b * shape(n);
     fits.push({ model, ...ab, error: logError(pts, predict), predict });
+  }
+  // Faster-growing curves also carry a linear term, as real programs do (a quadratic chain scan plus a fixed amount of
+  // work per insert is c·n² + b·n): work = a + b·n + c·shape(n). The curve only counts when its own term is at least
+  // three quarters of the predicted work at the largest size run; otherwise the measurements do not show that growth
+  // (n^1.5 imitated by a + b·n + c·n² leaves c·n² only about half of the work).
+  const nMax = Math.max(...pts.map((p) => p.n));
+  for (const model of ['n log n', 'n²', 'n³'] as const) {
+    const shape = SHAPES[model];
+    let a: number, b: number, c: number;
+    const three = solve3(pts.map((p) => [1, p.n, shape(p.n)]), ys);
+    if (three && three[1] >= 0 && three[2] > 0) [a, b, c] = three;
+    else { const ab = line(pts.map((p) => shape(p.n)), ys); if (!ab) continue; [a, b, c] = [ab.a, 0, ab.b]; }
+    const predict = (n: number) => a + b * n + c * shape(n);
+    if (c * shape(nMax) < 0.75 * predict(nMax)) continue;
+    fits.push({ model, a, b: c, error: logError(pts, predict), predict });
   }
   // Exponential: the base from the slope of ln(work) against n over the larger half of the sizes, then a and b.
   const upper = pts.filter((p) => p.work > 0).slice(Math.floor(pts.length / 2));
