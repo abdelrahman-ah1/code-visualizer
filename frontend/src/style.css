@@ -413,3 +413,21 @@ h2 .info { margin-left:6px; }
 .cost-hot-n { font:600 12px ui-monospace, monospace; }
 .cost-hot-line { color:var(--muted); }
 .cost-hot code { font-size:12px; }
+
+/* Growth estimate (Growth.tsx), at the bottom of the Cost tab. */
+.growth { border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
+.growth h3 { font-size:13px; margin:0 0 6px; }
+.growth-controls { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.growth-controls select { max-width:100%; min-height:34px; padding:4px 8px; }
+.growth-controls button { min-height:34px; padding:4px 12px; }
+.growth-metric { display:inline-flex; gap:4px; }
+.growth-metric button[aria-pressed=true] { border-color:var(--accent); background:var(--chosen); }
+.growth-warn,.growth-msg,.growth-detail { font-size:12px; color:var(--muted); margin:6px 0; }
+.growth-verdict { border-left:3px solid var(--accent); padding:4px 10px; margin:8px 0; background:color-mix(in srgb, var(--accent) 8%, transparent); }
+.growth-verdict p { margin:2px 0; font-size:13px; }
+.growth-chart { display:block; width:100%; max-width:440px; height:auto; margin:6px 0; }
+.growth-chart .axis { stroke:var(--line); stroke-width:1; }
+.growth-chart .tick { font:11px ui-monospace, monospace; fill:var(--muted); }
+.growth-chart .fit { fill:none; stroke:var(--accent); stroke-width:2; }
+.growth-chart circle { fill:var(--warn); stroke:var(--bg); stroke-width:1; }
+.growth-table-wrap { max-height:220px; overflow:auto; }

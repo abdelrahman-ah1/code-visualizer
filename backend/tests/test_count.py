@@ -65,6 +65,10 @@ class CppCounts(unittest.TestCase):
         r = cpp_trace.count_cpp(CPP_FIB.replace("N", "10"), "", 5.0)
         self.assertEqual((r["status"], r["calls"], r["functions"]), ("ok", 177, {"fib": 177}))
 
+    def test_an_exit_code_is_the_programs_answer_not_a_failed_count(self):
+        r = cpp_trace.count_cpp("int main() {\n    int t = 0;\n    t += 1;\n    return 3;\n}\n", "", 5.0)
+        self.assertEqual((r["status"], r["exit_code"], r["per_line"]["3"]), ("ok", 3, 1))
+
     def test_failures_are_statuses(self):
         self.assertEqual(cpp_trace.count_cpp("int main() { int x = ; }", "", 5.0)["error"]["type"], "CompileError")
         crash = cpp_trace.count_cpp("int main() { int* p = nullptr; return *p; }", "", 5.0)

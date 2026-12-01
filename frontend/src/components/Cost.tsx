@@ -6,6 +6,7 @@ import type { Trace } from '../types';
 import type { CallTree } from '../calltree';
 import { lineCounts, repeatNote, runCost } from '../cost';
 import { Info } from './Info';
+import { Growth } from './Growth';
 
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const fnName = (fn: string, top: boolean) => (top ? (fn === '<module>' ? 'program (top level)' : `${fn} (program)`) : fn);
@@ -36,5 +37,6 @@ export function Cost({ trace, tree, index, lines, onShowCounts, countsShown }: {
       <ol className="cost-hot" data-testid="cost-hottest">{cost.hottest.map((h) => <li key={h.line}>
         <span className="cost-hot-n">{h.count.toLocaleString()}×</span> <span className="cost-hot-line">line {h.line}</span>{' '}
         <code>{(lines[h.line - 1] ?? '').trim().slice(0, 60)}</code></li>)}</ol></>}
+    <Growth trace={trace}/>
   </section>;
 }

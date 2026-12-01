@@ -738,10 +738,10 @@ def count_cpp(source, stdin="", timeout=5.0):
         name = re.sub(r"\(.*$", "", f.get("demangled_name") or f["name"])
         if name != "main":
             functions[name] = functions.get(name, 0) + f["execution_count"]
-    status = "ok" if code == 0 else "error"
-    extra = {} if code == 0 else {"error": {"type": "ExitCode"}, "exit_code": code}
-    return done(status=status, lines=sum(per_line.values()), calls=sum(functions.values()), per_line=per_line,
-                functions=dict(sorted(functions.items())), **extra)
+    # The program finished (its counters were written at exit), whatever exit code it chose: an exit code is the
+    # program's own answer (e.g. `return r == 24 ? 0 : 1;` is 1 at other sizes), not a failure of the count.
+    return done(status="ok", lines=sum(per_line.values()), calls=sum(functions.values()), per_line=per_line,
+                functions=dict(sorted(functions.items())), **({"exit_code": code} if code else {}))
 
 
 def main():
