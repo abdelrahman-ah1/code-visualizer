@@ -39,7 +39,8 @@ The design in four points (the full version, with the reasons and the alternativ
 - **Keyboard shortcuts**: arrows to step, Shift + arrows to step over/out, Home/End, Space to play; press **?** for the list.
 - **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). **Full detail** brings them back; the choice is remembered.
 - **Call tree**: every function call as a box with its arguments and result, growing as you step; the calls on the stack are highlighted and a call repeated with the same arguments is dashed, so the wasted work in naive recursion stands out. Click a call to jump to it. It opens first for a function that calls itself.
-- **Details tabs**: Heap, Call stack, Call tree, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
+- **Cost**: what the run cost, counted from the recording: lines run, calls per function, the deepest recursion, the lines that ran most, and a plain-words note when calls repeat work already done. **Counts** in the source shows beside each line how many times it ran before this step, with a heat bar. (It describes this input; how the work grows needs runs at several sizes.)
+- **Details tabs**: Heap, Call stack, Call tree, Cost, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
 - **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
 
 ## Quick start
