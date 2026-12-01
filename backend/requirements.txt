@@ -2,5 +2,7 @@
 # Pinned to the versions this milestone was tested with.
 fastapi==0.162.5
 uvicorn==0.54.0
-# Only needed to run the API tests (FastAPI's TestClient uses it).
-httpx==0.28.1
+# Only needed to run the API tests (FastAPI's TestClient uses it). Starlette's test client prefers httpx2 and warns
+# that plain httpx is deprecated; httpx2 (BSD-3-Clause, same author) needs Python 3.11+, so 3.10 keeps httpx.
+httpx2==2.17.0; python_version >= "3.11"
+httpx==0.28.1; python_version < "3.11"

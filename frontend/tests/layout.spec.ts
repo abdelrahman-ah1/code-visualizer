@@ -41,6 +41,9 @@ for (const [name, code, lang] of cases) {
   test(`arrows start and end on boxes at sampled steps: ${name}`, async ({ page }) => {
     test.setTimeout(100000);
     await page.setViewportSize({ width: 1440, height: 1000 });
+    // Only where boxes and arrows end up is checked, not how they move there. Without transitions every sampled step
+    // settles at once instead of waiting out each animation (this file used to take about 9 of the suite's 13 minutes).
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await expect(page.getByTestId('backend-state')).toContainText('Backend online');
     if (lang === 'cpp') await page.getByLabel('Language').selectOption('cpp');
