@@ -1,4 +1,4 @@
-# Runs every check on each push and pull request: backend tests (including the C++ recorder, its step check with
+# Runs every check on each push and pull request (browser tests in Chromium, Firefox and WebKit): backend tests (including the C++ recorder, its step check with
 # three g++ versions, and the trace integrity check), type check, unit tests, and the browser tests (including the arrow layout check).
 name: ci
 on: [push, pull_request]
@@ -33,6 +33,29 @@ jobs:
         working-directory: frontend
       # The backend web server must run under the venv that has uvicorn and FastAPI, not the system python3.
       - run: npx playwright test --project=chromium
+        working-directory: frontend
+        env:
+          CODEVIZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
+  # The same browser tests in Firefox and WebKit (Safari's engine), one job each, in parallel with the checks above.
+  # Only what the browser tests need: the backend (with g++ and gdb for the C++ runs) and the frontend.
+  other-browsers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv
+      - run: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+        working-directory: frontend
+      - run: npx playwright test --project=${{ matrix.browser }}
         working-directory: frontend
         env:
           CODEVIZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
