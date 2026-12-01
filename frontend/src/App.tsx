@@ -24,6 +24,10 @@ const DRAFT_KEY = 'codeviz.draft.v1';
 // Visualization plan D4: "Simple view" hides object IDs and technical side notes for beginners. Remembered in this browser.
 const DETAIL_KEY = 'codeviz.detail.v1';
 const readSimple = () => { try { return localStorage.getItem(DETAIL_KEY) === 'simple'; } catch { return false; } };
+// The theme follows the system setting until the reader picks one; the choice is then remembered in this browser.
+const THEME_KEY = 'codeviz.theme.v1';
+const systemDark = () => typeof matchMedia !== 'function' || !matchMedia('(prefers-color-scheme: light)').matches;
+const storedTheme = (): boolean | null => { try { const t = localStorage.getItem(THEME_KEY); return t === 'dark' ? true : t === 'light' ? false : null; } catch { return null; } };
 const STARTERS: Record<Language, string> = {
   python: 'a = [1]\nb = a\nb.append(2)\nprint(a)\n',
   cpp: '#include <iostream>\n\nint main() {\n    int* p = new int(5);\n    int* q = p;\n    *q = 7;\n    std::cout << *p << "\\n";\n    delete p;\n    return 0;\n}\n',
@@ -52,12 +56,19 @@ function initial(): { trace: Trace | null; error: string } {
 export function App() {
   const start = useRef(initial()).current;
   const [trace, setTrace] = useState<Trace | null>(start.trace), [name, setName] = useState(embedded ? 'Shared session' : '');
-  const [error, setError] = useState(start.error), [notice, setNotice] = useState(''), [dark, setDark] = useState(true), [simple, setSimple] = useState(readSimple), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(start.error), [notice, setNotice] = useState(''), [dark, setDark] = useState(() => storedTheme() ?? systemDark()), [simple, setSimple] = useState(readSimple), [busy, setBusy] = useState(false);
   const revision = useRef(0), rawText = useRef(''), [loaded, setLoaded] = useState(0);
   // M4 state that outlives one recording: the editor draft, breakpoints and watches.
   const [editorOpen, setEditorOpen] = useState(true), [draft, setDraft] = useState(readDraft), [ranSource, setRanSource] = useState<string | null>(null), [runStats, setRunStats] = useState('');
   const [breakpoints, setBreakpoints] = useState<ReadonlySet<number>>(new Set()), [watches, setWatches] = useState<string[]>([]);
 
+  // While the reader has not picked a theme, follow the system when it changes (for example at sunset).
+  useEffect(() => {
+    if (storedTheme() !== null || typeof matchMedia !== 'function') return;
+    const mq = matchMedia('(prefers-color-scheme: light)'), follow = () => { if (storedTheme() === null) setDark(!mq.matches); };
+    mq.addEventListener('change', follow);
+    return () => mq.removeEventListener('change', follow);
+  }, []);
   useEffect(() => {
     if (embedded) return;
     const timer = window.setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* storage full or blocked: draft just won't persist */ } }, 400);
@@ -180,6 +191,7 @@ export function App() {
       setNotice(`Saved ${fileName} (${(blob.size / 1048576).toFixed(2)} MiB, from ${(plainSize / 1048576).toFixed(2)} MiB${packed.pooled ? ', node-pool format' : ': ' + packed.reason}). ${SHARE_NOTICE}`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not compress this recording.'); }
   }
+  const toggleTheme = () => { const next = !dark; setDark(next); try { localStorage.setItem(THEME_KEY, next ? 'dark' : 'light'); } catch { /* not remembered: fine */ } };
   const toggleSimple = () => { const next = !simple; setSimple(next); try { localStorage.setItem(DETAIL_KEY, next ? 'simple' : 'full'); } catch { /* not remembered: fine */ } };
   const stale = trace && ranSource !== null && ranSource !== draft.source;
   // The recording did not come from the editor (a file, or an example opened while the editor held the reader's code).
@@ -201,7 +213,7 @@ export function App() {
       <div className="header-buttons">
         <button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">
           Simple view</button>
-        <button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button>
+        <button onClick={toggleTheme}>{dark ? 'Light mode' : 'Dark mode'}</button>
       </div>
     </header>
     {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined}

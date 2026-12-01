@@ -4,7 +4,8 @@ import { defineConfig } from '@playwright/test';
 const python = process.env.CODEVIZ_PYTHON || 'python3';
 export default defineConfig({
   testDir: './tests', testMatch: '**/*.spec.ts', workers: 1,
-  use: { baseURL: 'http://127.0.0.1:5173', headless: true,
+  // Dark system theme: the app follows it, and the tests were written against the dark theme by default.
+  use: { baseURL: 'http://127.0.0.1:5173', headless: true, colorScheme: 'dark',
     launchOptions: { executablePath: process.env.CHROME_BIN || undefined } },
   webServer: [
     { command: 'npm run dev -- --port 5173 --strictPort', url: 'http://127.0.0.1:5173', reuseExistingServer: !process.env.CI },

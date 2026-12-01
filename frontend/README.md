@@ -127,7 +127,7 @@ If scripts are blocked in Windows PowerShell, use `npm.cmd` in place of `npm`, o
 4. Click **Previous**. It goes back to the saved `[1]` state without running Python.
 5. Pick `03 recursion` or `07 cycle` from the example menu. Reference links jump to a heap object, including self-cycles.
 6. Try **Play**, **Pause**, speed changes and the step slider. **Replay** restarts at step 1 after reaching the end. All buttons work with Tab and Enter/Space; the focused slider uses arrow keys.
-7. Switch between light and dark mode. Theme is temporary, not saved.
+7. Switch between light and dark mode. The theme follows your system setting until you pick one; your choice is remembered in this browser.
 
 The bundled examples in `public/examples/` are real recordings made by the repository's own tracers with `make_examples.py` (repository root), never hand-edited states. Their embedded runtime (Python, g++ and gdb versions) is displayed as recorded. The menu of examples lives in `src/examples.ts`; a unit test checks it names exactly the files in `public/examples/`.
 
