@@ -33,7 +33,8 @@ export function limitText(hit: Trace['limit_hit']): string {
     case 'wall_time': return `It stopped at the ${n} s time limit. Raise "Time limit" to let it run longer.`;
     case 'step_time': return `It stayed on one line for more than ${n} s, which usually means an endless loop. Recording stopped there.`;
     case 'cpu_time': return `It was ended by the ${n} s CPU-time backstop, which sits above the time limit.`;
-    case 'memory': return `It ran out of memory: the ${Math.round((hit.limit ?? 0) / 1048576)} MiB allowance is shared by the program and the recorder, so this does not by itself show which one needed it.`;
+    case 'memory':
+      return `It ran out of memory: the ${Math.round((hit.limit ?? 0) / 1048576)} MiB allowance is shared by the program and the recorder, so this does not by itself show which one needed it.`;
     case 'recording_size': return `It stopped because the recording reached the ${n === '' ? '' : Math.round((hit.limit ?? 0) / 1048576) + ' MiB '}file size limit.`;
   }
 }

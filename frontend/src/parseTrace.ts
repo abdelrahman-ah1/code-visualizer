@@ -64,7 +64,10 @@ export function expandNodePool(data: unknown, maxExpanded: number): unknown {
   const pool: unknown[] = new Array(rawPool.length);
   const weight: (number | undefined)[] = new Array(rawPool.length);   // JSON length of each (rebuilt) entry
   let expanded = 0;
-  const charge = (n: number) => { expanded += n; if (expanded > maxExpanded) fail('File', `expands to more than the ${Math.round(maxExpanded / 1048576)} MiB replay limit once its pooled nodes are unpacked`); };
+  const charge = (n: number) => {
+    expanded += n;
+    if (expanded > maxExpanded) fail('File', `expands to more than the ${Math.round(maxExpanded / 1048576)} MiB replay limit once its pooled nodes are unpacked`);
+  };
   // Rebuilding is bounded before anything is allocated: each rebuilt entry is charged its JSON size (the base's plus what it
   // adds), against the same limit a plain file has. A chain of one-item appends would otherwise cost far more memory than
   // the file's own size suggests.
@@ -81,7 +84,8 @@ export function expandNodePool(data: unknown, maxExpanded: number): unknown {
     let cost = sizeOf(d.delta_of as number) + (d.append === undefined ? 0 : JSON.stringify(d.append).length);
     if (d.set !== undefined && typeof d.set === 'object' && d.set !== null && !Array.isArray(d.set)) {
       // a replaced field costs only its growth, so a chain of small edits is not counted as growing for ever
-      for (const [key, v] of Object.entries(d.set)) cost += Math.max(0, JSON.stringify(v).length - (Object.hasOwn(base0(d.delta_of as number), key) ? JSON.stringify(base0(d.delta_of as number)[key]).length : -key.length - 4));
+      for (const [key, v] of Object.entries(d.set))
+        cost += Math.max(0, JSON.stringify(v).length - (Object.hasOwn(base0(d.delta_of as number), key) ? JSON.stringify(base0(d.delta_of as number)[key]).length : -key.length - 4));
     }
     rebuilt += cost;
     if (rebuilt > maxExpanded) fail('File', `expands to more than the ${Math.round(maxExpanded / 1048576)} MiB replay limit once its pooled nodes are unpacked`);

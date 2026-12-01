@@ -47,5 +47,7 @@ export function makeQuestion(events: readonly TraceEvent[], i: number, lines: st
   const label = (l: number) => `Line ${l}: ${(lines[l - 1] ?? '').trim().slice(0, 48)}`;
   const distractors = ran.slice(0, 3).map(label);
   if (!distractors.length) return null;
-  return { kind: 'line', step: i, answer: label(next.line), prompt: cur.event === 'return' ? 'This function is returning. Which line runs next?' : `Line ${cur.line} is about to run. Which line comes after it?`, options: arrange(label(next.line), distractors, i) };
+  return { kind: 'line', step: i, answer: label(next.line),
+    prompt: cur.event === 'return' ? 'This function is returning. Which line runs next?' : `Line ${cur.line} is about to run. Which line comes after it?`,
+    options: arrange(label(next.line), distractors, i) };
 }

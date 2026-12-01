@@ -19,13 +19,17 @@ const WatchRow = memo(function WatchRow({ trace, text, index, onSeek, onRemove }
     <div className="watch-head"><span className="watch-name mono">{text}</span>
       <button type="button" className="watch-remove" aria-label={`Remove watch ${text}`} onClick={() => onRemove(text)}>Remove</button></div>
     <div className={`watch-value ${resolved.ok ? '' : 'muted-state'}`} data-testid="watch-value">{resolved.ok && event ? describe(event, resolved.value) : resolved.ok ? '' : resolved.reason}</div>
-    <div className="watch-meta"><span className={changedHere ? 'watch-changed' : 'hint'}>{changedHere ? 'Changed at this step' : changes.length ? `Changes at ${changes.length} step${changes.length === 1 ? '' : 's'}` : 'Never changes in this recording'}</span>
-      <span className="watch-jump"><button type="button" aria-label={`Previous change of ${text}`} disabled={prev === undefined} onClick={() => prev !== undefined && onSeek(prev)}>Previous change</button>
+    <div className="watch-meta"><span className={changedHere ? 'watch-changed' : 'hint'}>{changedHere ? 'Changed at this step'
+      : changes.length ? `Changes at ${changes.length} step${changes.length === 1 ? '' : 's'}` : 'Never changes in this recording'}</span>
+      <span className="watch-jump"><button type="button" aria-label={`Previous change of ${text}`} disabled={prev === undefined}
+        onClick={() => prev !== undefined && onSeek(prev)}>Previous change</button>
         <button type="button" aria-label={`Next change of ${text}`} disabled={next === undefined} onClick={() => next !== undefined && onSeek(next)}>Next change</button></span></div>
   </li>;
 });
 
-export function Watch({ trace, index, watches, onAdd, onRemove, onSeek }: { trace: Trace; index: number; watches: string[]; onAdd: (text: string) => string | null; onRemove: (text: string) => void; onSeek: (i: number) => void }) {
+export function Watch({ trace, index, watches, onAdd, onRemove, onSeek }: {
+  trace: Trace; index: number; watches: string[]; onAdd: (text: string) => string | null; onRemove: (text: string) => void; onSeek: (i: number) => void
+}) {
   const [text, setText] = useState(''), [error, setError] = useState('');
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -34,10 +38,12 @@ export function Watch({ trace, index, watches, onAdd, onRemove, onSeek }: { trac
     if (!problem) setText('');
   }
   return <section className="panel watch-panel" aria-label="Variable watch"><h2>Watch <small>values read from the recording</small></h2>
-    <form className="watch-form" onSubmit={submit}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="total, head.next.value, items[0]" aria-label="Watch expression" spellCheck={false} autoComplete="off" maxLength={80}/><button type="submit" className="primary">Add watch</button></form>
+    <form className="watch-form" onSubmit={submit}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="total, head.next.value, items[0]"
+      aria-label="Watch expression" spellCheck={false} autoComplete="off" maxLength={80}/><button type="submit" className="primary">Add watch</button></form>
     {error && <p className="warning" role="alert">{error}</p>}
     {watches.length ? <ul className="watch-list">{watches.map((w) => <WatchRow key={w} trace={trace} text={w} index={index} onSeek={onSeek} onRemove={onRemove}/>)}</ul>
-      : <p className="hint">Add a variable name to follow it step by step. Paths like <span className="mono">node.next.value</span> and <span className="mono">items[0]</span> work. Nothing is evaluated: values come from the saved snapshots.</p>}
+      : <p className="hint">Add a variable name to follow it step by step. Paths like <span className="mono">node.next.value</span> and <span className="mono">items[0]</span> work.
+        Nothing is evaluated: values come from the saved snapshots.</p>}
     {watches.length >= MAX_WATCHES && <p className="hint">Limit of {MAX_WATCHES} watches reached.</p>}
   </section>;
 }

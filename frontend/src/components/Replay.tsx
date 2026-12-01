@@ -19,8 +19,14 @@ import { SHORTCUTS, shortcutFor } from '../shortcuts';
 import { stepBackOver, stepOut, stepOver } from '../stepping';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
 type TabId = 'heap' | 'stack' | 'watch' | 'predict' | 'findings';
-const TABS: { id: TabId; label: string }[] = [{ id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' }, { id: 'findings', label: 'Findings' }];
-interface Props { simple?: boolean; trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[]; onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void }
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' },
+  { id: 'findings', label: 'Findings' }
+];
+interface Props {
+  simple?: boolean; trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[];
+  onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void
+}
 export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
   // Built once per trace; stops are recomputed only when the chosen lines change.
   const lineIndex = useMemo(() => buildLineIndex(trace.events), [trace]);
@@ -29,7 +35,12 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const p = usePlayback(trace.events.length, stops), event = trace.events[p.index];
   const scenes = useMemo(() => sceneCache(trace), [trace]);
   // Build the rest in small slices while the user looks at the first steps, so a far seek stays cheap and the page never stalls.
-  useEffect(() => { let t = 0; const tick = () => { try { if (!scenes.step(25)) t = window.setTimeout(tick, 0); } catch { /* the same error shows when that step is drawn */ } }; t = window.setTimeout(tick, 50); return () => window.clearTimeout(t); }, [scenes]);
+  useEffect(() => {
+    let t = 0;
+    const tick = () => { try { if (!scenes.step(25)) t = window.setTimeout(tick, 0); } catch { /* the same error shows when that step is drawn */ } };
+    t = window.setTimeout(tick, 50);
+    return () => window.clearTimeout(t);
+  }, [scenes]);
   const lines = useMemo(() => trace.source.split('\n'), [trace.source]);
   const [tab, setTab] = useState<TabId | 'closed' | null>(null);
   useEffect(() => setTab(null), [trace]);
@@ -66,13 +77,31 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.removeEventListener('keydown', onKey);
   });
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
-  return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>{found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}<b>Recorded run: {trace.status}</b><span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}{found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span><Info label="About replay" testId="info-replay">Replay reads saved states only. It does not run code or undo the original program's side effects. A complete capture does not guarantee a complete heap.</Info><small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
+  return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
+    {found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}
+    <b>Recorded run: {trace.status}</b>
+    <span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}
+      {found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span>
+    <Info label="About replay" testId="info-replay">Replay reads saved states only. It does not run code or undo the original program's side effects. A complete
+      capture does not guarantee a complete heap.</Info>
+    <small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>
     <div className="sticky-bar">
       <Controls playback={p} count={trace.events.length} stops={stops} events={trace.events}/>
       {/* The shortcuts button sits beside the note, not in it: Simple view hides the note but keeps the button. */}
-      <div className="note-row"><p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}` : <>Click a line number to set a breakpoint. <Info label="About breakpoints">Breakpoints stop at recorded steps. They do not re-run the program.</Info></>}</p> <button type="button" className="link-button" data-testid="shortcuts-button" aria-expanded={help} onClick={() => setHelp(!help)}>Keyboard shortcuts (?)</button></div>
-      {help && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts" data-testid="shortcuts"><dl>{SHORTCUTS.map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.action}</dd></div>)}</dl><button type="button" className="link-button" onClick={() => setHelp(false)}>Close (Esc)</button></div>}
-      <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>{p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}{event.exception_type && <span className="warning">{event.exception_type}</span>}{event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}{event.truncated.length > 0 && <span className="warning">Snapshot omissions: {event.truncated.join(', ')}</span>}</> : <b>No snapshots captured. The run status and final output still apply.</b>}</div>
+      <div className="note-row"><p className="hint breakpoint-note" data-testid="breakpoint-note">{breakpoints.size
+        ? `Breakpoints: line ${[...breakpoints].sort((a, b) => a - b).join(', ')}. Play stops before each one runs.${unreached.length
+          ? ` Never reached in this recording: ${unreached.join(', ')}.` : ''}`
+        : <>Click a line number to set a breakpoint. <Info label="About breakpoints">Breakpoints stop at recorded steps. They do not re-run the program.</Info></>}</p> <button
+        type="button" className="link-button" data-testid="shortcuts-button" aria-expanded={help} onClick={() => setHelp(!help)}>Keyboard shortcuts (?)</button></div>
+      {help && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts" data-testid="shortcuts">
+        <dl>{SHORTCUTS.map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.action}</dd></div>)}</dl>
+        <button type="button" className="link-button" onClick={() => setHelp(false)}>Close (Esc)</button></div>}
+      <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>
+        {p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}
+        {event.exception_type && <span className="warning">{event.exception_type}</span>}
+        {event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}
+        {event.truncated.length > 0 && <span className="warning">Snapshot omissions: {event.truncated.join(', ')}</span>}</>
+        : <b>No snapshots captured. The run status and final output still apply.</b>}</div>
     </div>
     <div className="replay-grid">
       <div className="col-left">
@@ -80,21 +109,27 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
         {summary && <WhatChanged summary={summary}/>}
         <section className="panel output"><h2>Captured output <small>{atEnd ? 'final record, if available' : 'at this snapshot'}</small></h2>
         {(trace.stdout === undefined || trace.stderr === undefined) && <p className="warning">Final output is missing. At the end, the last checkpoint is shown and may lag.</p>}
-        <div className="output-grid">{(['stdout', 'stderr'] as const).map((stream) => <div key={stream}><h3>{stream}</h3><pre data-testid={stream}>{outputAt(trace, p.index, stream) || '(empty)'}</pre></div>)}</div>
+        <div className="output-grid">{(['stdout', 'stderr'] as const).map((stream) => <div key={stream}><h3>{stream}</h3>
+          <pre data-testid={stream}>{outputAt(trace, p.index, stream) || '(empty)'}</pre></div>)}</div>
         </section>
       </div>
       <div className={`col-right ${shown === 'closed' ? 'closed' : ''}`}>
-        {event && <Structures nullWord={nullWord} source={trace.source} onHoverNames={setHoverNames} scene={scenes.get(p.index)} event={event} prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
+        {event && <Structures nullWord={nullWord} source={trace.source} onHoverNames={setHoverNames} scene={scenes.get(p.index)} event={event}
+          prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
         <section className="panel tabs-panel" aria-label="Details">
           <div className="tabs" role="tablist" aria-label="Details panels">
-            {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id} aria-controls="tabpanel" className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => setTab(shown === t.id ? 'closed' : t.id)}>{t.label}{t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} errors`}>{found}</span>}</button>)}
+            {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id} aria-controls="tabpanel"
+              className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => setTab(shown === t.id ? 'closed' : t.id)}>{t.label}
+              {t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} errors`}>{found}</span>}</button>)}
           </div>
-          {shown === 'closed' ? <p className="hint">Panel closed. Pick a tab to open it. Click the open tab again to close it.</p> : <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}>
+          {shown === 'closed' ? <p className="hint">Panel closed. Pick a tab to open it. Click the open tab again to close it.</p>
+            : <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}>
             {shown === 'heap' && event && <Heap event={event}/>}
             {shown === 'stack' && event && <CallStack event={event}/>}
             {shown === 'watch' && event && <Watch trace={trace} index={p.index} watches={watches} onAdd={onAddWatch} onRemove={onRemoveWatch} onSeek={p.seek}/>}
             {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
-            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord} onReveal={() => p.seek(p.index + 1)} state={predict} setState={setPredict}/></div>}
+            {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord}
+              onReveal={() => p.seek(p.index + 1)} state={predict} setState={setPredict}/></div>}
             {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics}/> : <p className="hint">No findings for this recording.</p>)}
           </div>}
         </section>

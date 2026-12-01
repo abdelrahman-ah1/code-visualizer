@@ -87,7 +87,8 @@ function describeVar(name: string, before: Value | undefined, after: Value | und
   };
   const was = (v: Value) => (v.kind === 'ref' ? N.val(v, prev, 24, name) : N.val(v, prev));
   if (before === undefined && after) {
-    if (after.kind === 'opaque' && /^(function|class|type|builtin_function_or_method|module)$/.test(after.type)) return { kind: 'new-var', text: `Defined ${after.type === 'type' ? 'class' : after.type === 'module' ? 'module' : 'function'} ${name}${where}` };
+    if (after.kind === 'opaque' && /^(function|class|type|builtin_function_or_method|module)$/.test(after.type))
+      return { kind: 'new-var', text: `Defined ${after.type === 'type' ? 'class' : after.type === 'module' ? 'module' : 'function'} ${name}${where}` };
     const ids = after.kind === 'ref' ? [after.id] : undefined;
     return { kind: 'new-var', ids, text: after.kind === 'ref' ? `${name}${where} now refers to ${target(after.id)}` : `${name}${where} = ${N.val(after, cur)}` };
   }
@@ -129,10 +130,16 @@ function describeObject(id: string, a: HeapNode, b: HeapNode, N: Namer, prev: Tr
   if (a.fields && b.fields) {
     for (const [f, v] of Object.entries(b.fields)) {
       const old = a.fields[f];
-      if (old === undefined) { out.push({ kind: 'mutate', ids: v.kind === 'ref' ? [id, v.id] : [id], text: v.kind === 'ref' ? `${own}.${f} now points to ${to(v, `${own}.${f}`)}` : `${own}.${f} = ${N.val(v, cur)}` }); continue; }
+      if (old === undefined) {
+        out.push({ kind: 'mutate', ids: v.kind === 'ref' ? [id, v.id] : [id],
+          text: v.kind === 'ref' ? `${own}.${f} now points to ${to(v, `${own}.${f}`)}` : `${own}.${f} = ${N.val(v, cur)}` });
+        continue;
+      }
       if (!same(old, v)) {
         const ids = v.kind === 'ref' ? [id, v.id] : [id];
-        out.push({ kind: 'mutate', ids, text: v.kind === 'ref' ? `${own}.${f} now points to ${to(v, `${own}.${f}`)} (was ${N.val(old, prev, 24, `${own}.${f}`, true)})` : `${own}.${f}: ${N.val(old, prev)} → ${N.val(v, cur)}` });
+        out.push({ kind: 'mutate', ids, text: v.kind === 'ref'
+          ? `${own}.${f} now points to ${to(v, `${own}.${f}`)} (was ${N.val(old, prev, 24, `${own}.${f}`, true)})`
+          : `${own}.${f}: ${N.val(old, prev)} → ${N.val(v, cur)}` });
       }
     }
   }
@@ -147,7 +154,9 @@ function commonFrames(a: Frame[], b: Frame[]) {
   return i;
 }
 
-const callText = (f: Frame, N: Namer, cur: TraceEvent, prev: TraceEvent, simple: boolean) => `${f.function}(${Object.entries(f.locals).slice(0, 4).map(([k, v]) => `${k}=${simple && v.kind === 'ref' && !prev.heap[v.id] && !namesFor(cur, v.id, k).length ? `a new ${typeOf(cur, v.id)}` : N.val(v, cur, 14, k)}`).join(', ')}${Object.keys(f.locals).length > 4 ? ', …' : ''})`;
+const callText = (f: Frame, N: Namer, cur: TraceEvent, prev: TraceEvent, simple: boolean) => `${f.function}(${Object.entries(f.locals).slice(0, 4)
+  .map(([k, v]) => `${k}=${simple && v.kind === 'ref' && !prev.heap[v.id] && !namesFor(cur, v.id, k).length ? `a new ${typeOf(cur, v.id)}` : N.val(v, cur, 14, k)}`)
+  .join(', ')}${Object.keys(f.locals).length > 4 ? ', …' : ''})`;
 
 // `lines` (the source split into lines) is optional; with it a class body is named as such instead of as a call.
 // `simple`: name objects by the variables that reach them instead of by run-local IDs (the simple view).
@@ -181,7 +190,8 @@ export function describeStep(prev: TraceEvent | undefined, cur: TraceEvent, null
     if (f.function === '<module>' || f.function === '<globals>') continue;
     if (isClassBody(f, cur.frames[i - 1]?.line)) { changes.push({ kind: 'call', text: `Running the body of class ${f.function}` }); continue; }
     changes.push({ kind: 'call', text: `Called ${callText(f, N, cur, prev, simple)}` });
-    if (i === cur.frames.length - 1) headline = leftFn && leftFn !== '<module>' ? `${leftFn} finished, then ${f.function} was called.` : ranLine ? `Line ${ranLine} called ${f.function}.` : `Called ${f.function}.`;
+    if (i === cur.frames.length - 1) headline = leftFn && leftFn !== '<module>' ? `${leftFn} finished, then ${f.function} was called.`
+      : ranLine ? `Line ${ranLine} called ${f.function}.` : `Called ${f.function}.`;
   }
   // Variables in frames that stayed.
   for (let i = 0; i < shared; i++) {
@@ -193,11 +203,15 @@ export function describeStep(prev: TraceEvent | undefined, cur: TraceEvent, null
   // Objects: created, changed, gone.
   for (const [id, node] of Object.entries(cur.heap)) {
     const old = prev.heap[id];
-    if (!old) changes.push({ kind: 'new-obj', ids: [id], text: `Created ${simple ? `${article(node.type)} ${node.type}${namesFor(cur, id).length ? ` (${join(namesFor(cur, id))})` : ''}` : N.obj(id, cur)}${node.length !== undefined ? ` with ${node.length} item${node.length === 1 ? '' : 's'}` : ''}` });
+    if (!old) changes.push({ kind: 'new-obj', ids: [id], text: `Created ${simple
+      ? `${article(node.type)} ${node.type}${namesFor(cur, id).length ? ` (${join(namesFor(cur, id))})` : ''}`
+      : N.obj(id, cur)}${node.length !== undefined ? ` with ${node.length} item${node.length === 1 ? '' : 's'}` : ''}` });
     else describeObject(id, old, node, N, prev, cur, changes, simple);
   }
   const gone = Object.keys(prev.heap).filter((id) => !cur.heap[id]);
-  if (gone.length) changes.push({ kind: 'gone-obj', ids: gone, text: `No longer reachable: ${gone.slice(0, 5).map((id) => (simple ? (namesFor(prev, id).length ? `the ${typeOf(prev, id)} ${join(namesFor(prev, id))} referred to` : `${article(typeOf(prev, id))} ${typeOf(prev, id)}`) : N.obj(id, prev))).join(', ')}${gone.length > 5 ? ` and ${gone.length - 5} more` : ''}` });
+  if (gone.length) changes.push({ kind: 'gone-obj', ids: gone, text: `No longer reachable: ${gone.slice(0, 5).map((id) => (simple
+    ? (namesFor(prev, id).length ? `the ${typeOf(prev, id)} ${join(namesFor(prev, id))} referred to` : `${article(typeOf(prev, id))} ${typeOf(prev, id)}`)
+    : N.obj(id, prev))).join(', ')}${gone.length > 5 ? ` and ${gone.length - 5} more` : ''}` });
 
   if (cur.stdout.length > prev.stdout.length && cur.stdout.startsWith(prev.stdout)) {
     const text = cur.stdout.slice(prev.stdout.length).replace(/\n$/, '');
@@ -207,7 +221,8 @@ export function describeStep(prev: TraceEvent | undefined, cur: TraceEvent, null
     changes.push({ kind: 'exception', text: `${cur.exception_type} raised. It may still be caught` });
     headline = `${ranLine ? `Line ${ranLine}` : 'This step'} raised ${cur.exception_type}.`;
   }
-  if (cur.event === 'return' && !changes.some((c) => c.kind === 'call')) headline = `${ranLine ? `Line ${ranLine} ran. ` : ''}${cur.frames[cur.frames.length - 1]?.function ?? 'The frame'} is returning${cur.return_value && cur.frames[cur.frames.length - 1]?.function !== '__init__' ? ` ${N.val(cur.return_value, cur)}` : ''}.`;
+  if (cur.event === 'return' && !changes.some((c) => c.kind === 'call')) headline = `${ranLine ? `Line ${ranLine} ran. ` : ''}${cur.frames[cur.frames.length - 1]?.function
+    ?? 'The frame'} is returning${cur.return_value && cur.frames[cur.frames.length - 1]?.function !== '__init__' ? ` ${N.val(cur.return_value, cur)}` : ''}.`;
   if (!changes.length && ranLine) headline = `Line ${ranLine} ran. Nothing visible changed.`;
   return { ranLine, headline, changes };
 }
