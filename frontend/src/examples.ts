@@ -13,7 +13,6 @@ export const EXAMPLES = [
 // UI step 3: the first screen offers a few one-click examples, each chosen to show one idea.
 export const CARDS = [
   { file: '05_alias', label: 'Explore alias example', title: 'Two names, one list', what: 'Aliasing: two arrows into the same list.' },
-  { file: '03_recursion', label: 'Explore recursion example', title: 'Recursion', what: 'Stacked frames for factorial, and the values coming back.' },
   { file: '17_fibonacci_tree', label: 'Explore recursion tree example', title: 'Recursion tree', what: 'Every call of fib(5) as a tree; the repeated calls stand out.' },
   { file: '12_linked_list_insert', label: 'Explore linked list example', title: 'Linked list insert', what: 'Re-pointing next to put a node in the middle.' },
   { file: '14_array_mutation', label: 'Explore list example', title: 'Lists change in place', what: 'append, insert and pop on a list two names share.' },
