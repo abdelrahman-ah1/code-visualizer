@@ -2,7 +2,7 @@
 
 An interactive web app that records the execution of unmodified **Python** or **C++** source and replays it step by step: stack frames, variables, heap objects, references, and data structures (linked lists, arrays, trees, graphs).
 
-Status: Milestones 1 to 6 are done; Milestone 7 (evaluation, documentation, reproducible demos) is in progress. See `plan.md` for the roadmap.
+Status: Milestones 1 to 7 are done: the tracers and replay interface for Python and C++, design documentation, reproducible demos and a technical evaluation (`docs/EVALUATION.md`). See `plan.md` for the roadmap.
 
 > **Local use only, trusted programs only.** Traced code runs as your OS user and can read files and use the network. A separate process, resource limits and a temporary working directory are not a sandbox. Do not expose the backend publicly or run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
 
