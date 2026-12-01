@@ -40,7 +40,7 @@ describe('node-pool/1 round trips', () => {
   });
 });
 describe('node-pool/1 resource bounds', () => {
-  const big = (n: number) => grow(JSON.parse(rawEx('cpp_10_writes_a_file.trace.json')), n);   // about 28 KB expanded per event
+  const big = (n: number) => grow(JSON.parse(rawEx('cpp_10_writes_a_file.trace.json')), n);   // its last event repeated up to n events
   it('stops an expansion bomb (small file, one big node linked from many events) fast, at the default limit', () => {
     const t = base(); const node = { type: 'array', element_type: 'int', length: 20000, items: Array.from({ length: 20000 }, (_, i) => ({ kind: 'scalar', type: 'int', value: i })) };
     t.node_pool = [node];
@@ -50,13 +50,16 @@ describe('node-pool/1 resource bounds', () => {
     expect(raw.length).toBeLessThan(MAX_BYTES); expect(ms).toBeLessThan(2000);
   });
   it('an explicit smaller override is honoured', () => { expect(() => parseTrace(JSON.stringify(pooledJson(big(100))), { maxExpandedBytes: 1e6 })).toThrow(/expands to more than/); });
-  it('default limit is the ordinary 20 MiB of expanded text: about 14 MB opens, about 39 MB is refused unless raised', () => {
-    const small = big(500), large = big(1500);
+  it('default limit is the ordinary 20 MiB of expanded text: two thirds of it opens, twice it is refused unless raised', () => {
+    // Event counts follow the recording's own event size, so re-recording the example does not move the test off its limit.
+    const perEvent = JSON.stringify(big(101)).length - JSON.stringify(big(100)).length;
+    const n = Math.ceil((2 * MAX_BYTES) / perEvent), m = Math.floor((2 * MAX_BYTES) / 3 / perEvent);
+    const small = big(m), large = big(n);
     expect(JSON.stringify(small).length).toBeLessThan(MAX_BYTES); expect(JSON.stringify(large).length).toBeGreaterThan(MAX_BYTES);
-    expect(parseTrace(JSON.stringify(pooledJson(small))).events).toHaveLength(500);
+    expect(parseTrace(JSON.stringify(pooledJson(small))).events).toHaveLength(m);
     const packed = encodeNodePool(large, JSON.stringify(large)); expect(packed.pooled).toBe(true);   // the writer can pack it
     expect(() => parseTrace(packed.text)).toThrow(/expands to more than the 20 MiB/);               // but the reader keeps today's limit
-    expect(parseTrace(packed.text, OPEN).events).toHaveLength(1500);
+    expect(parseTrace(packed.text, OPEN).events).toHaveLength(n);
   }, 60000);
   it('rejects more than 10,000 events before expanding', () => {
     const t = base(); const ev = t.events[0]; t.events = Array.from({ length: 10001 }, (_, step) => ({ ...ev, step, heap: {} })); t.limits.events = 20000;

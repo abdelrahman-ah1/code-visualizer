@@ -17,7 +17,9 @@ export const Diagnostics = memo(function Diagnostics({ items }: { items: Diagnos
       <b>{label[d.severity]}</b> <span className="diag-source">{sourceName[d.source] ?? d.source}</span>
       {d.line !== undefined && <span className="diag-line">{d.kind === 'memory-leak' ? 'allocated at line' : 'line'} {d.line}{d.column !== undefined ? `:${d.column}` : ''}</span>}
       <p>{d.message}</p></li>)}</ul>
-    {items.some((d) => d.source === 'sanitizer') && <p className="hint" data-testid="twice-note">Your program is run twice: once for the step-by-step recording and once more, separately, for the memory check. Each run has its own working folder, but files written with absolute paths and network calls can still happen twice. Only the recording's output is shown.</p>}
+    {items.some((d) => d.source === 'sanitizer') && <p className="hint" data-testid="twice-note">Your program is run twice: once for the step-by-step recording and
+      once more, separately, for the memory check. Each run has its own working folder, but files written with absolute paths and network calls can still
+      happen twice. Only the recording's output is shown.</p>}
     <p className="hint">Memory-check findings come from a separate native run of the whole program. They explain problems; they are not a guarantee that nothing else is wrong.</p>
   </section>;
 });

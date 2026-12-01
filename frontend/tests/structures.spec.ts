@@ -7,8 +7,9 @@ mkdirSync(SHOTS, { recursive: true });
 const summaries = (page: Page) => page.getByTestId('lane-summaries').locator('li').allTextContents();
 const seek = (page: Page, i: number) => page.getByLabel('Event timeline').fill(String(i));
 async function load(page: Page, name: string) { await page.getByLabel('Example trace').selectOption(name); }
-// Position relative to the SVG, so page-level layout shifts above it do not count as movement.
-const box = async (page: Page, id: string) => { const b = (await page.getByTestId(`box-${id}`).boundingBox())!, o = (await page.getByTestId('structure-svg').boundingBox())!; return { x: b.x - o.x, y: b.y - o.y }; };
+// Position relative to the SVG, so page-level layout shifts above it do not count as movement. Measures the object's own
+// rectangle, not its whole group: an access ring drawn around a field (this step's read or write) is not movement.
+const box = async (page: Page, id: string) => { const b = (await page.getByTestId(`box-${id}`).locator('.node-box, .cell-box, .card-box').first().boundingBox())!, o = (await page.getByTestId('structure-svg').boundingBox())!; return { x: b.x - o.x, y: b.y - o.y }; };
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
 
 test('linked list builds up and ends in None, with variable tags and arrows', async ({ page }) => {

@@ -2,7 +2,7 @@
  "schema_version": "codeviz.trace/1.0",
  "runtime": {
   "implementation": "g++ + gdb",
-  "version": "g++ 11.4.0, gdb 12.1"
+  "version": "g++ 13.3.0, gdb 15.1"
  },
  "source": "#include <iostream>\nstruct Node { int v; Node* next; };\nint main() {\n    Node* n = new Node{1, nullptr};\n    delete n;\n    std::cout << n->v << \"\\n\";\n    return 0;\n}\n",
  "limits": {
@@ -20,7 +20,12 @@
      "depth": 0,
      "function": "main",
      "line": 4,
-     "locals": {}
+     "locals": {
+      "n": {
+       "kind": "opaque",
+       "type": "uninitialised Node *"
+      }
+     }
     }
    ],
    "heap": {},
@@ -49,7 +54,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "v": {
        "kind": "scalar",
@@ -91,7 +96,7 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556aeb0"
+     "address": "0x55555556b2b0"
     }
    },
    "stdout": "",
@@ -121,10 +126,10 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556aeb0"
+     "address": "0x55555556b2b0"
     }
    },
-   "stdout": "1431655786\n",
+   "stdout": "1431655787\n",
    "stderr": "",
    "truncated": []
   },
@@ -151,10 +156,10 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556aeb0"
+     "address": "0x55555556b2b0"
     }
    },
-   "stdout": "1431655786\n",
+   "stdout": "1431655787\n",
    "stderr": "",
    "truncated": [],
    "return_value": {
@@ -175,11 +180,11 @@
    "allocated_line": 4
   }
  ],
- "compile_ms": 283.4,
- "trace_ms": 309.0,
+ "compile_ms": 325.1,
+ "trace_ms": 411.9,
  "status": "ok",
  "complete": true,
- "stdout": "1431655786\n",
+ "stdout": "1431655787\n",
  "stderr": "",
  "exit_code": 0
 }

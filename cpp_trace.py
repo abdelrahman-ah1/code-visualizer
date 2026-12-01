@@ -373,6 +373,33 @@ __attribute__((constructor)) static void codeviz_unbuffer() { setvbuf(stdout, nu
 STD_FLAGS = ["-std=c++17", "-g", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIONS", "-Wall", "-Wextra"]
 
 
+# One row of `objdump --dwarf=decodedline`: file, line, address, optional view number, and "x" for a statement start.
+LINE_ROW = re.compile(r"^(\S+)\s+(\d+)\s+0x([0-9a-fA-F]+)(?:\s+\d+)?\s+x\s*$")
+
+
+def statement_starts(root, env):
+    """Addresses where the compiler marked the start of a statement in the user's file, read from the compiled
+    program's own line table (objdump comes with binutils, which g++ needs). Returns a sorted list, or None when
+    objdump is missing or fails: the worker then relies on gdb's view alone, as before.
+
+    Why: gdb hides some of these. g++ 13 and later tag calls with a "discriminator", and gdb then drops a second
+    line-table entry for the same line, such as the one right after `fact(n - 1)` returns in `return n * fact(n - 1);`.
+    Without it the step back into the caller disappears (see cpp_gdb_worker.ReturnStop and CPP_LIMITS.md)."""
+    objdump = os.environ.get("CODEVIZ_OBJDUMP") or shutil.which("objdump")
+    if not objdump:
+        return None
+    with open(root / "lines.txt", "wb") as out:
+        code, timed_out, _ = run_limited([objdump, "--dwarf=decodedline", "prog"], root, 10.0, env, stdout=out, cpu=10)
+    if code != 0 or timed_out:
+        return None
+    starts = set()
+    for row in read_text(root / "lines.txt", 50_000_000).splitlines():
+        m = LINE_ROW.match(row)
+        if m and m.group(1) == SOURCE_NAME:
+            starts.add(int(m.group(3), 16))
+    return sorted(starts) or None
+
+
 def base_result(source, timeout, max_events, max_output, runtime):
     return {"schema_version": SCHEMA, "runtime": runtime, "source": source,
             "limits": {"wall_seconds": timeout, "events": max_events, "output_chars": max_output}}
@@ -446,6 +473,10 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
                     err["line"] = first["line"]
                 result.update(status="error", complete=True, error=err)
             return result
+
+        starts = statement_starts(root, env)
+        if starts is not None:
+            (root / "stmt_starts.json").write_text(json.dumps(starts), encoding="utf-8")
 
         # 2+3. trace under gdb and, in parallel, the sanitizer check run
         check = {}

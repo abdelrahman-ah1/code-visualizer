@@ -78,7 +78,8 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 | `cpp_trace.py`, `cpp_gdb_worker.py` | C++ tracer: compile, sanitizer run, and gdb stepping worker |
 | `backend/` | FastAPI app, example programs, backend tests and C++ test programs |
 | `frontend/` | Vite + React 19 + TypeScript replay UI, with unit and browser tests |
-| `fixtures/`, `examples/` | Baseline Python programs with hand-written expected traces, and generated traces (regenerate with `CODEVIZ_WRITE_EXAMPLES=1 python -m pytest -q test_trace.py`; a normal test run leaves them alone) |
+| `fixtures/` | Baseline Python programs with hand-written expected results (the tests' oracle, independent of any recording) |
+| `make_examples.py` | Records the viewer's bundled examples into `frontend/public/examples/` (`python3.12 make_examples.py`, add `--cpp` for C++); review the diff before committing |
 | `test_trace.py` | Tests for the baseline fixtures and edge scenarios |
 
 ## Documentation
@@ -87,7 +88,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 - `CPP_LIMITS.md`: what C++ support covers and what it does not
 - `backend/README.md`: API, limits and error codes
 - `frontend/README.md`: frontend setup and design
-- `HAND_CHECKS.md`: the baseline programs and the states to predict by hand
+- `docs/HAND_CHECKS.md`: the baseline programs and the states to predict by hand
 - `WSL_SETUP.md`: running C++ on Windows
-- `TEST_REPORT*.md`, `WALKTHROUGH*.md`, `frontend/PERF_REPORT.md`: per-milestone evidence and walkthroughs
+- `docs/`: per-milestone test reports and file-by-file walkthroughs (`docs/frontend/` for the M2 to M4 interface, including `PERF_REPORT.md`)
 - `plan.md`: roadmap. `agent.md`: guide for coding agents.

@@ -10,7 +10,11 @@ export const GEOM = { nodeW: 124, nodeH: 56, gap: 52, cell: 46, pad: 28, tagH: 3
 export const LANE_H = GEOM.tagH + GEOM.nodeH + GEOM.belowH;
 const POCKET = 15; // distance from a node's right edge to the centre of its link dot
 
-export interface Box { id: string; kind: 'node' | 'array' | 'card'; x: number; y: number; w: number; h: number; lane: number; mainH?: number; rec?: boolean; vertex?: boolean; circle?: boolean; stack?: boolean; queue?: boolean }   // circle: an adjacency-graph vertex, drawn as a circle labelled by index; stack/queue: cell strip drawn as a vertical stack / marked queue
+// circle: an adjacency-graph vertex, drawn as a circle labelled by index; stack/queue: cell strip drawn as a vertical stack / marked queue
+export interface Box {
+  id: string; kind: 'node' | 'array' | 'card'; x: number; y: number; w: number; h: number; lane: number;
+  mainH?: number; rec?: boolean; vertex?: boolean; circle?: boolean; stack?: boolean; queue?: boolean
+}
 // An arrow from one box (and, for arrays, one cell) to another drawn box.
 export interface Link { from: string; cell?: number; to: string; port?: { x: number; y: number };
   // M6 graph edges: a finished path (in the source box's coordinates), whether the line has a head at both ends
@@ -106,10 +110,16 @@ export function linkFieldsByType(heap: Record<string, HeapNode>): Map<string, st
 
 export interface LayoutState { laneOf: Map<string, number>; headOf: Map<number, string>; rank: Map<string, number>;
   tx: Map<string, number>; gx: Map<string, number>; tOrigin?: number; gOrigin?: number; gaOrigin?: number;
-  graphTypes?: Map<string, string[]>;   // types that are neighbour-list graph vertices at some point in this trace (type -> list fields), so they are drawn as vertices from the first event   // M6: remembered tree and graph x positions (slot units) by object id
+  // M6: tx and gx remember tree and graph x positions (slot units) by object id.
+  // graphTypes: types that are neighbour-list graph vertices at some point in this trace (type -> list fields), so they
+  // are drawn as vertices from the first event.
+  graphTypes?: Map<string, string[]>;
   adjOf?: Map<string, 0 | 1> }          // array ids that are adjacency lists at some point in this trace, with their index base, so they are drawn as graphs from the first event
 export const newLayoutState = (): LayoutState => ({ laneOf: new Map(), headOf: new Map(), rank: new Map(), tx: new Map(), gx: new Map() });
-export const cloneLayoutState = (st: LayoutState): LayoutState => ({ laneOf: new Map(st.laneOf), headOf: new Map(st.headOf), rank: new Map(st.rank), tx: new Map(st.tx), gx: new Map(st.gx), tOrigin: st.tOrigin, gOrigin: st.gOrigin, gaOrigin: st.gaOrigin, graphTypes: st.graphTypes, adjOf: st.adjOf });
+export const cloneLayoutState = (st: LayoutState): LayoutState => ({
+  laneOf: new Map(st.laneOf), headOf: new Map(st.headOf), rank: new Map(st.rank), tx: new Map(st.tx), gx: new Map(st.gx),
+  tOrigin: st.tOrigin, gOrigin: st.gOrigin, gaOrigin: st.gaOrigin, graphTypes: st.graphTypes, adjOf: st.adjOf
+});
 
 interface Structure { kind: 'list' | 'array'; ids: string[]; type: string; end?: SceneLane['end']; endTo?: string }
 
@@ -194,12 +204,17 @@ export function graphSpec(event: TraceEvent, known?: Map<string, string[]>): Gra
       if (v.kind !== 'ref' || !heap[v.id] || !isArray(heap[v.id])) continue;
       const arr = heap[v.id], key = `${n.type}\u0000${k}`, c = cand.get(key) ?? cand.set(key, { ok: true, any: false, arrs: [], type: n.type, field: k }).get(key)!;
       const items = arr.items ?? [];
-      const good = refs.get(v.id) === 1 && items.every((x) => (x.kind === 'ref' && !!heap[x.id] && isRecord(heap[x.id]) && heap[x.id].type === n.type) || (x.kind === 'scalar' && x.value === null) || x.kind === 'truncated');
+      const good = refs.get(v.id) === 1 && items.every((x) =>
+        (x.kind === 'ref' && !!heap[x.id] && isRecord(heap[x.id]) && heap[x.id].type === n.type)
+        || (x.kind === 'scalar' && x.value === null) || x.kind === 'truncated');
       c.ok = c.ok && good; c.any = c.any || (good && items.some((x) => x.kind === 'ref')); c.arrs.push([v.id, nid]);
     }
   }
   const edgeFields = new Map<string, string[]>(), collapsed = new Map<string, { owner: string; field: string }>();
-  for (const c of cand.values()) if (c.ok && (c.any || known?.get(c.type)?.includes(c.field))) { (edgeFields.get(c.type) ?? edgeFields.set(c.type, []).get(c.type)!).push(c.field); for (const [a, o] of c.arrs) collapsed.set(a, { owner: o, field: c.field }); }
+  for (const c of cand.values()) if (c.ok && (c.any || known?.get(c.type)?.includes(c.field))) {
+    (edgeFields.get(c.type) ?? edgeFields.set(c.type, []).get(c.type)!).push(c.field);
+    for (const [a, o] of c.arrs) collapsed.set(a, { owner: o, field: c.field });
+  }
   // A type that is a graph later in the trace is a vertex from the start (its lists are still empty, or not assigned yet), unless one of its lists is shared or mixed now.
   if (known) for (const [type, fields] of known) if (!edgeFields.has(type) && ![...cand.values()].some((c) => c.type === type && !c.ok)) edgeFields.set(type, fields);
   const vertices = Object.keys(heap).filter((id) => isRecord(heap[id]) && edgeFields.has(heap[id].type));
@@ -217,7 +232,10 @@ export function vertexDisplay(node: HeapNode) {
 // Neighbour-list items the recording did not capture (cut off by the tracer's depth or length limits), summed over a vertex's lists.
 export function vertexCutOff(heap: Record<string, HeapNode>, id: string, spec: GraphSpec): number {
   let n = 0;
-  for (const f of spec.edgeFields.get(heap[id].type) ?? []) { const v = heap[id].fields?.[f]; const arr = v?.kind === 'ref' ? heap[v.id] : undefined; if (arr) n += (arr.items ?? []).filter((x) => x.kind === 'truncated').length + arrayOmitted(arr); }
+  for (const f of spec.edgeFields.get(heap[id].type) ?? []) {
+    const v = heap[id].fields?.[f]; const arr = v?.kind === 'ref' ? heap[v.id] : undefined;
+    if (arr) n += (arr.items ?? []).filter((x) => x.kind === 'truncated').length + arrayOmitted(arr);
+  }
   return n;
 }
 export const vertexHeight = (node: HeapNode, cut = 0) => { const d = vertexDisplay(node); return Math.max(VERTEX.minH, 30 + (d.rest.length + (d.more > 0 ? 1 : 0) + (cut > 0 ? 1 : 0)) * 13); };
@@ -235,10 +253,16 @@ export function vertexEdges(heap: Record<string, HeapNode>, id: string, spec: Gr
 // Returns null when that curve would cross another box, so the caller keeps the obstacle router's path for it instead.
 export function pointerToVertex(link: Link, boxes: Record<string, Box>): string | null {
   const a = boxes[link.from], b = boxes[link.to]; if (!a || !b) return null;
-  const s: Pt = link.port ? { x: a.x + link.port.x, y: a.y + link.port.y } : a.kind === 'array' ? { x: a.x + cellAnchor(a, link.cell ?? 0).x, y: a.y + cellAnchor(a, link.cell ?? 0).y } : { x: a.x + a.w - POCKET, y: a.y + a.h };
+  const s: Pt = link.port ? { x: a.x + link.port.x, y: a.y + link.port.y }
+    : a.kind === 'array' ? { x: a.x + cellAnchor(a, link.cell ?? 0).x, y: a.y + cellAnchor(a, link.cell ?? 0).y }
+    : { x: a.x + a.w - POCKET, y: a.y + a.h };
   const e: Pt = { x: b.x + b.w / 2 + 16, y: b.y - 3 }, side = !!link.port && s.x >= a.x + a.w - 14 ? 40 : 0;
   const c1 = { x: s.x + side, y: s.y + (side ? 0 : 40) }, c2 = { x: e.x, y: e.y - 45 };
-  const pts = [...Array(33)].map((_, i) => { const t = i / 32, u = 1 - t; return { x: u * u * u * s.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * e.x, y: u * u * u * s.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * e.y }; });
+  const pts = [...Array(33)].map((_, i) => {
+    const t = i / 32, u = 1 - t;
+    return { x: u * u * u * s.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * e.x,
+             y: u * u * u * s.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * e.y };
+  });
   if (Object.values(boxes).some((o) => o.id !== a.id && o.id !== b.id && pts.some((p) => inside(p, o, -3)))) return null;
   if (e.y < s.y + 12) return null;   // the vertex is not below the source: leave it to the router
   const L = (p: Pt) => `${Math.round((p.x - a.x) * 10) / 10} ${Math.round((p.y - a.y) * 10) / 10}`;
@@ -287,7 +311,8 @@ function graphLinksFor(vids: string[], edges: Map<string, string[]>, count: Map<
   }
   for (const v of vids) if (count.get(`${v}|${v}`)) {
     const b = boxes[v];
-    links.push({ from: v, to: v, d: `M ${b.w + 1} ${b.h * 0.3} C ${b.w + 40} ${b.h * 0.3 - 14}, ${b.w + 40} ${b.h * 0.7 + 14}, ${b.w + 3} ${b.h * 0.7}`, label: count.get(`${v}|${v}`)! > 1 ? `×${count.get(`${v}|${v}`)}` : undefined, mid: { x: b.w + 26, y: b.h * 0.5 + 4 } });
+    links.push({ from: v, to: v, d: `M ${b.w + 1} ${b.h * 0.3} C ${b.w + 40} ${b.h * 0.3 - 14}, ${b.w + 40} ${b.h * 0.7 + 14}, ${b.w + 3} ${b.h * 0.7}`,
+      label: count.get(`${v}|${v}`)! > 1 ? `×${count.get(`${v}|${v}`)}` : undefined, mid: { x: b.w + 26, y: b.h * 0.5 + 4 } });
   }
   return links;
 }
@@ -300,7 +325,8 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   const gs = graphSpec(event, state.graphTypes), vertexSet = new Set(gs.vertices);
   const adjSpecs = adjacencySpec(event, state.adjOf), adjHidden = new Set(adjSpecs.flatMap((a) => [a.outer, ...a.lists]));
   const adjNameOf = new Map(adjSpecs.map((a) => [a.outer, [] as string[]]));
-  for (const f of event.frames) for (const [name, v] of Object.entries(f.locals)) if (v.kind === 'ref' && adjNameOf.has(v.id)) adjNameOf.get(v.id)!.push(f.depth === 0 ? name : `${f.function}:${name}`);
+  for (const f of event.frames) for (const [name, v] of Object.entries(f.locals))
+    if (v.kind === 'ref' && adjNameOf.has(v.id)) adjNameOf.get(v.id)!.push(f.depth === 0 ? name : `${f.function}:${name}`);
   const linkField = linkFieldsByType(heap);
   const field = (id: string) => linkField.get(heap[id].type);
   const listNodes = ids.filter((id) => { const f = field(id); return !vertexSet.has(id) && !!f && !!heap[id].fields && Object.hasOwn(heap[id].fields!, f); });
@@ -331,7 +357,14 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   // Arrays that hold pointers sit lowest, next to the objects they point at, so their arrows do not run across other arrays.
   // (An array whose pointers all lead to other arrays stays above them, so those arrows run downward.)
   const ptrMemo = new Map<Structure, number>();
-  const ptrArray = (st: Structure) => { let v = ptrMemo.get(st); if (v === undefined) { v = st.kind === 'array' && (heap[st.ids[0]].items ?? []).some((x) => x.kind === 'ref' && !(heap[x.id] && isArray(heap[x.id]))) ? 1 : 0; ptrMemo.set(st, v); } return v; };
+  const ptrArray = (st: Structure) => {
+    let v = ptrMemo.get(st);
+    if (v === undefined) {
+      v = st.kind === 'array' && (heap[st.ids[0]].items ?? []).some((x) => x.kind === 'ref' && !(heap[x.id] && isArray(heap[x.id]))) ? 1 : 0;
+      ptrMemo.set(st, v);
+    }
+    return v;
+  };
   structures.sort((a, b) => ptrArray(a) - ptrArray(b) || Math.min(...a.ids.map(rank)) - Math.min(...b.ids.map(rank)));
 
   // Lane assignment: a structure keeps a lane one of its members already had, so rows do not shuffle.
@@ -347,7 +380,9 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     claim(i, lane);
   });
   // Rows are the occupied lanes in order. A row closes up only when its whole structure disappears.
-  const lanePtr = new Map<number, number>(structures.map((st, i) => [laneFor[i], ptrArray(st)])), occupied = [...claimed].sort((a, b) => (lanePtr.get(a) ?? 0) - (lanePtr.get(b) ?? 0) || a - b), rowOf = new Map(occupied.map((l, i) => [l, i]));
+  const lanePtr = new Map<number, number>(structures.map((st, i) => [laneFor[i], ptrArray(st)])),
+    occupied = [...claimed].sort((a, b) => (lanePtr.get(a) ?? 0) - (lanePtr.get(b) ?? 0) || a - b),
+    rowOf = new Map(occupied.map((l, i) => [l, i]));
   const boxes: Record<string, Box> = {}, lanes: SceneLane[] = [];
   let width = 320;
   // A row is as tall as its tallest record (pointer strips make a node taller), never shorter than the standard lane.
@@ -379,7 +414,8 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     } else {
       const node = heap[s.ids[0]], cells = Math.max(1, (node.items?.length ?? 0) + (arrayOmitted(node) > 0 ? 1 : 0));
       const stack = STACK_TYPES.includes(node.type), queue = QUEUE_TYPES.includes(node.type);
-      boxes[s.ids[0]] = { id: s.ids[0], kind: 'array', x: GEOM.pad, y, w: stack ? GEOM.cell : cells * GEOM.cell, h: stack ? cells * GEOM.cell : GEOM.cell, lane, ...(stack ? { stack: true } : {}), ...(queue ? { queue: true } : {}) };
+      boxes[s.ids[0]] = { id: s.ids[0], kind: 'array', x: GEOM.pad, y, w: stack ? GEOM.cell : cells * GEOM.cell,
+        h: stack ? cells * GEOM.cell : GEOM.cell, lane, ...(stack ? { stack: true } : {}), ...(queue ? { queue: true } : {}) };
       width = Math.max(width, GEOM.pad * 2 + (stack ? GEOM.cell : cells * GEOM.cell));
     }
   });
@@ -390,7 +426,8 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   // With a tree, plain object cards (like the table that owns the arrays) go in a band just above the arrays that hold pointers,
   // so their arrows drop onto the array without crossing the arrows that leave it. Arrays without pointers stay above the band.
   const firstPtrRow = occupied.findIndex((l) => lanePtr.get(l) === 1);
-  const above = firstPtrRow >= 0 && Object.keys(heap).some((id) => isRecord(heap[id]) && !boxes[id] && Object.values(heap[id].fields ?? {}).some((v) => v.kind === 'ref' && heap[v.id] && isArray(heap[v.id]) && boxes[v.id]));
+  const above = firstPtrRow >= 0 && Object.keys(heap).some((id) => isRecord(heap[id]) && !boxes[id]
+    && Object.values(heap[id].fields ?? {}).some((v) => v.kind === 'ref' && heap[v.id] && isArray(heap[v.id]) && boxes[v.id]));
   const splitY = above ? rowTop[firstPtrRow] : 0;
   let cx = GEOM.pad, cy = (above ? splitY : occupied.length ? lanesH : 0) + GEOM.tagH, crow = 0, totalH = lanesH;
   // Record cards that point at records of their own type (tree nodes) are laid out as a tree: children
@@ -427,7 +464,11 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     // (or two nodes in a row would touch), so growing or rotating a tree moves as few nodes as it can while parents stay near their children.
     const sx = stabilize(pos, state.tx), lo = Math.min(...sx.values());
     let origin = state.tOrigin ?? lo; if (lo < origin || lo - origin > 2) origin = lo; state.tOrigin = origin;
-    for (const id of treeIds) { const g = recGeom(heap[id]), q = { x: sx.get(id)! - origin, d: pos.get(id)!.d }; boxes[id] = { id, kind: 'card', x: x0 + q.x * slot, y: y0 + q.d * rowTall, w: g.w, h: g.h, lane: -1, rec: true, mainH: g.mainH }; geomOf.set(id, g); }
+    for (const id of treeIds) {
+      const g = recGeom(heap[id]), q = { x: sx.get(id)! - origin, d: pos.get(id)!.d };
+      boxes[id] = { id, kind: 'card', x: x0 + q.x * slot, y: y0 + q.d * rowTall, w: g.w, h: g.h, lane: -1, rec: true, mainH: g.mainH };
+      geomOf.set(id, g);
+    }
     width = Math.max(width, x0 + (Math.max(...sx.values()) - origin) * slot + slot + GEOM.pad);
     totalH = Math.max(totalH, y0 + (maxD + 1) * rowTall);
   };
@@ -463,7 +504,10 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     const slot = VERTEX.w + VERTEX.gapX, rowTall = maxH + VERTEX.gapY;
     const y0 = (occupied.length || flatIds.length || treeIds.length ? totalH + 10 : 0) + GEOM.tagH;
     let depth = 0;
-    for (const v of vids) { const q = fresh.get(v)!; depth = Math.max(depth, q.d); boxes[v] = { id: v, kind: 'card', x: GEOM.pad + (sx.get(v)! - origin) * slot, y: y0 + q.d * rowTall, w: VERTEX.w, h: hOf.get(v)!, lane: -1, vertex: true }; }
+    for (const v of vids) {
+      const q = fresh.get(v)!; depth = Math.max(depth, q.d);
+      boxes[v] = { id: v, kind: 'card', x: GEOM.pad + (sx.get(v)! - origin) * slot, y: y0 + q.d * rowTall, w: VERTEX.w, h: hOf.get(v)!, lane: -1, vertex: true };
+    }
     width = Math.max(width, GEOM.pad + (Math.max(...sx.values()) - origin) * slot + VERTEX.w + GEOM.pad);
     totalH = Math.max(totalH, y0 + depth * rowTall + maxH + GEOM.belowH / 2);
     graphLinks.push(...graphLinksFor(vids, edges, count, rank, boxes));
@@ -487,7 +531,10 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
       let origin = state.gaOrigin ?? lo; if (lo < origin || lo - origin > 2) origin = lo; state.gaOrigin = origin;
       const slot = CIRCLE + VERTEX.gapX, rowTall = CIRCLE + VERTEX.gapY;
       let depth = 0;
-      for (const v of vids) { const q = fresh.get(v)!; depth = Math.max(depth, q.d); boxes[v] = { id: v, kind: 'card', x: GEOM.pad + (sx.get(v)! - origin) * slot, y: gx0 + q.d * rowTall, w: CIRCLE, h: CIRCLE, lane: -1, vertex: true, circle: true }; }
+      for (const v of vids) {
+        const q = fresh.get(v)!; depth = Math.max(depth, q.d);
+        boxes[v] = { id: v, kind: 'card', x: GEOM.pad + (sx.get(v)! - origin) * slot, y: gx0 + q.d * rowTall, w: CIRCLE, h: CIRCLE, lane: -1, vertex: true, circle: true };
+      }
       width = Math.max(width, GEOM.pad + (Math.max(...sx.values()) - origin) * slot + CIRCLE + GEOM.pad);
       totalH = Math.max(totalH, gx0 + depth * rowTall + CIRCLE + GEOM.belowH / 2);
       gx0 = totalH + 10;   // a second adjacency list draws below the first
@@ -502,7 +549,9 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   }
   cardIds.forEach((id) => { const g = geomOf.get(id); if (!g) return;
     Object.entries(heap[id].fields ?? {}).forEach(([k, v]) => { const port = recPort(g, k); if (v.kind === 'ref' && boxes[v.id] && port) links.push({ from: id, to: v.id, port }); }); });
-  cardIds.forEach((id) => geomOf.has(id) ? null : cardRows(heap[id]).forEach((r, i) => { if (r.value?.kind === 'ref' && boxes[r.value.id]) links.push({ from: id, cell: i, to: r.value.id, port: { x: CARD.w - 10, y: portY(i) } }); }));
+  cardIds.forEach((id) => geomOf.has(id) ? null : cardRows(heap[id]).forEach((r, i) => {
+    if (r.value?.kind === 'ref' && boxes[r.value.id]) links.push({ from: id, cell: i, to: r.value.id, port: { x: CARD.w - 10, y: portY(i) } });
+  }));
   for (const id of listNodes) { const s = succ(id); if (s !== null && boxes[id] && boxes[s]) links.push({ from: id, to: s }); }
   for (const id of ids) {
     const n = heap[id];
@@ -519,20 +568,26 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     else if (v.kind === 'scalar' && v.value === null && !nulls.includes(label)) nulls.push(label);
   }
   for (const l of links) if (vertexSet.has(l.to) && !vertexSet.has(l.from)) { const d = pointerToVertex(l, boxes); if (d) l.d = d; }   // M6: clean curves into vertices
-  const routed = route ? routeLinks(links.filter((l) => !l.d), boxes, width, tags) : { maxX: 0, maxY: 0, needs: new Map<number, number>() };   // route=false: layout state only, arrows get routed when the scene is shown
+  // route=false: layout state only, arrows get routed when the scene is shown
+  const routed = route ? routeLinks(links.filter((l) => !l.d), boxes, width, tags) : { maxX: 0, maxY: 0, needs: new Map<number, number>() };
   if (!extra && routed.needs.size) return buildScene(event, state, routed.needs);   // lay out again with room for the channels
   width = Math.max(width, routed.maxX);
   const undrawn: { id: string; type: string }[] = []; // every captured object now has a box
-  const adjGroups: AdjGroup[] = adjSpecs.map((a) => ({ outer: a.outer, label: `${(adjNameOf.get(a.outer) ?? []).join(', ') || a.outer} (${heap[a.outer].type})`, vertices: a.lists.map((_, i) => `${a.outer}#${i + a.base}`) }));
+  const adjGroups: AdjGroup[] = adjSpecs.map((a) => ({ outer: a.outer, label: `${(adjNameOf.get(a.outer) ?? []).join(', ') || a.outer} (${heap[a.outer].type})`,
+    vertices: a.lists.map((_, i) => `${a.outer}#${i + a.base}`) }));
   // Tall enough for the arrows as well as the boxes: a curve that runs under a row used to be drawn outside the SVG and clipped.
-  return { lanes, boxes, links: graphLinks.length ? [...links, ...graphLinks] : links, tags, nulls, cards: [...cardIds, ...gs.vertices], graph: gs, adjGroups, undrawn, width, height: Math.max(totalH + 40, routed.maxY + 24) };   // room for same-row arrows that drop under the row
+  return { lanes, boxes, links: graphLinks.length ? [...links, ...graphLinks] : links, tags, nulls, cards: [...cardIds, ...gs.vertices], graph: gs,
+    adjGroups, undrawn, width, height: Math.max(totalH + 40, routed.maxY + 24) };   // room for same-row arrows that drop under the row
 }
 
 // All scenes for a trace, built once in order so lane choices carry forward. Stepping backward just indexes this array.
 // Types that are graph vertices in at least one event of the trace. Scanned once per trace, so the drawing of a type never flips because its lists are empty at the start.
 export function graphTypesOf(trace: Trace): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const e of trace.events) { const gs = graphSpec(e); for (const [t, f] of gs.edgeFields) { const cur = out.get(t) ?? []; for (const x of f) if (!cur.includes(x)) cur.push(x); out.set(t, cur); } }
+  for (const e of trace.events) {
+    const gs = graphSpec(e);
+    for (const [t, f] of gs.edgeFields) { const cur = out.get(t) ?? []; for (const x of f) if (!cur.includes(x)) cur.push(x); out.set(t, cur); }
+  }
   return out;
 }
 export function buildScenes(trace: Trace): Scene[] {
@@ -548,7 +603,12 @@ export function sceneCache(trace: Trace): SceneCache {
   const state = newLayoutState(), scenes: Scene[] = [], snaps: LayoutState[] = [], shown = new Map<number, Scene>();
   const clone = cloneLayoutState;
   // Scenes are laid out in order so lane choices carry forward, but arrow routing (the costly part) is done only for a scene that is asked for, from the lane state just before it.
-  const upTo = (i: number) => { while (scenes.length <= i && scenes.length < trace.events.length) { state.graphTypes ??= graphTypesOf(trace); state.adjOf ??= adjacencyOf(trace); snaps.push(clone(state)); scenes.push(buildScene(trace.events[scenes.length], state, undefined, false)); } };
+  const upTo = (i: number) => {
+    while (scenes.length <= i && scenes.length < trace.events.length) {
+      state.graphTypes ??= graphTypesOf(trace); state.adjOf ??= adjacencyOf(trace);
+      snaps.push(clone(state)); scenes.push(buildScene(trace.events[scenes.length], state, undefined, false));
+    }
+  };
   return {
     get(i) {
       upTo(i);
@@ -558,7 +618,11 @@ export function sceneCache(trace: Trace): SceneCache {
       return s;
     },
     // One slice: at most `max` scenes and at most ~`ms` milliseconds, so big scenes never hold the page for long. True when everything is built.
-    step(max, ms = 8) { const t0 = performance.now(); for (let k = 0; k < max && scenes.length < trace.events.length && (k === 0 || performance.now() - t0 < ms); k++) upTo(scenes.length); return scenes.length >= trace.events.length; },
+    step(max, ms = 8) {
+      const t0 = performance.now();
+      for (let k = 0; k < max && scenes.length < trace.events.length && (k === 0 || performance.now() - t0 < ms); k++) upTo(scenes.length);
+      return scenes.length >= trace.events.length;
+    },
     built: () => scenes.length,
   };
 }
@@ -610,7 +674,8 @@ function basePath(link: Link, boxes: Record<string, Box>): string | null {
       const bottom = dy + b.h - 2, low = Math.max(a.h, b.h) + 30, ex = dx + b.w - 12;   // runs below the ID labels, rises into the target's bottom edge at its right end (clear of the label)
       return `M ${sx} ${sy} C ${sx} ${sy + low}, ${ex} ${dy + low}, ${ex} ${bottom}`;
     }
-    if (link.port && b.kind === 'array' && dy < 0) return `M ${sx} ${sy} C ${a.w + 40} ${sy}, ${dx + b.w + 50} ${dy + b.h / 2}, ${dx + b.w + 1} ${dy + b.h / 2}`;   // pointer to an array above: come in from its right end, not through its cells
+    // pointer to an array above: come in from its right end, not through its cells
+    if (link.port && b.kind === 'array' && dy < 0) return `M ${sx} ${sy} C ${a.w + 40} ${sy}, ${dx + b.w + 50} ${dy + b.h / 2}, ${dx + b.w + 1} ${dy + b.h / 2}`;
     // Tree edge: out of the pointer compartment, down into the child's top edge. The curve leans towards the child
     // instead of always bowing right, so a node's left and right edges no longer cross each other.
     if (a.kind === 'card' && a.rec && b.rec && dy > a.h) return `M ${sx} ${sy} C ${sx + (tx - sx) * 0.3} ${sy + (ty - sy) * 0.4}, ${tx} ${ty - 40}, ${tx} ${dy - 1}`;
@@ -704,7 +769,10 @@ export function accessClause(lane: { ids: string[] }, event: TraceEvent): string
   const what = (m: AccessMark) => (m.cell !== undefined ? String(m.cell) : m.field !== undefined ? m.field : keyWord(m.key));
   const groups = new Map<string, string[]>();
   for (const m of marks) { const g = `${word(m)} ${noun(m)}`; groups.set(g, [...(groups.get(g) ?? []), what(m)]); }
-  return ` (${[...groups].map(([g, things]) => { const [w, n] = [g.slice(0, g.lastIndexOf(' ')), g.slice(g.lastIndexOf(' ') + 1)]; return `${w} ${things.length > 1 ? `${n}s` : n} ${things.join(', ')}`; }).join('; ')})`;
+  return ` (${[...groups].map(([g, things]) => {
+    const [w, n] = [g.slice(0, g.lastIndexOf(' ')), g.slice(g.lastIndexOf(' ') + 1)];
+    return `${w} ${things.length > 1 ? `${n}s` : n} ${things.join(', ')}`;
+  }).join('; ')})`;
 }
 
 // Plain-text version of each lane, for screen readers and for tests: "3 → 2 → 1 → None".
@@ -735,7 +803,11 @@ function sampleBase(d: string, a: Box): Pt[] {   // points of a single-cubic or 
   const n = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number), pts: Pt[] = [];
   if (d.includes('C') && n.length >= 8) {
     const [x0, y0, x1, y1, x2, y2, x3, y3] = n;
-    for (let i = 0; i <= 40; i++) { const t = i / 40, u = 1 - t; pts.push({ x: a.x + u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, y: a.y + u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3 }); }
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, u = 1 - t;
+      pts.push({ x: a.x + u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
+                 y: a.y + u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3 });
+    }
   } else if (n.length >= 4) { pts.push({ x: a.x + n[0], y: a.y + n[1] }, { x: a.x + n[2], y: a.y + n[3] }); }
   return pts;
 }
@@ -779,7 +851,10 @@ const segHits = (pts: Pt[], rects: Label[], skip: (r: Label) => boolean): boolea
     for (const r of rects) {
       if (r.x > x1 || r.x + r.w < x0 || r.y > y1 || r.y + r.h < y0 || skip(r)) continue;
       const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3);
-      for (let k = 0; k <= n; k++) { const q = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k / Math.max(1, n), y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k / Math.max(1, n) }; if (inside(q, r, 0)) return true; }
+      for (let k = 0; k <= n; k++) {
+        const q = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k / Math.max(1, n), y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k / Math.max(1, n) };
+        if (inside(q, r, 0)) return true;
+      }
     }
   }
   return false;
@@ -826,13 +901,19 @@ function routeLinksCompute(links: Link[], boxes: Record<string, Box>, sceneW: nu
   // A fan of three or more arrows out of one card or node becomes one trunk with short branches: the branch spine runs
   // down the free gap right of the source, and each branch turns off at the gap above its target's row.
   const fanBy = new Map<string, { link: Link; a: Box; b: Box; port: Pt }[]>();
-  for (const link of links) { const a = boxes[link.from], b = boxes[link.to]; if (!a || !b || a === b || !link.port) continue; (fanBy.get(a.id) ?? fanBy.set(a.id, []).get(a.id)!).push({ link, a, b, port: link.port }); }
+  for (const link of links) {
+    const a = boxes[link.from], b = boxes[link.to]; if (!a || !b || a === b || !link.port) continue;
+    (fanBy.get(a.id) ?? fanBy.set(a.id, []).get(a.id)!).push({ link, a, b, port: link.port });
+  }
   const trunked = new Set<Link>();
   for (const fan of fanBy.values()) {
     if (fan.length < 3 || new Set(fan.map((x) => x.b.id)).size < 3) continue;
     const paths = trunkPaths(fan, boxes, labels);
     if (!paths) continue;
-    for (const [l, d] of paths) { routeOf.set(l, d); trunked.add(l); const p = fan.find((x) => x.link === l)!; note([{ x: p.a.x + p.port.x, y: p.a.y + p.port.y }, { x: p.b.x + p.b.w - 10, y: p.b.y - 3 }]); }
+    for (const [l, d] of paths) {
+      routeOf.set(l, d); trunked.add(l); const p = fan.find((x) => x.link === l)!;
+      note([{ x: p.a.x + p.port.x, y: p.a.y + p.port.y }, { x: p.b.x + p.b.w - 10, y: p.b.y - 3 }]);
+    }
   }
   const bad: R[] = [], good: { link: Link; a: Box; pts: Pt[] }[] = [];
   for (const link of links) {
@@ -844,12 +925,17 @@ function routeLinksCompute(links: Link[], boxes: Record<string, Box>, sceneW: nu
     const pts = sampleBase(base, a);
     const fromArrayCell = a.kind === 'array' && !link.port;   // these leave the bottom edge, so a path that re-enters its own source is a fault too
     const m = base.match(/^M\s+(-?[\d.]+)\s+(-?[\d.]+)/)!;
-    const r: R = { link, a, b, start: fromArrayCell ? { x: a.x + cellAnchor(a, link.cell ?? 0).x, y: a.y + cellAnchor(a, link.cell ?? 0, 20).y } : { x: a.x + Number(m[1]), y: a.y + Number(m[2]) }, base };
+    const r: R = { link, a, b, start: fromArrayCell
+      ? { x: a.x + cellAnchor(a, link.cell ?? 0).x, y: a.y + cellAnchor(a, link.cell ?? 0, 20).y }
+      : { x: a.x + Number(m[1]), y: a.y + Number(m[2]) }, base };
     let overCaption = false;
     if (pts.length) {
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const p of pts) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
-      for (const o of labels) { if (o.owner === a.id || o.owner === b.id || o.x > x1 || o.x + o.w < x0 || o.y > y1 || o.y + o.h < y0) continue; if (pts.some((p) => inside(p, o, 0))) { overCaption = true; break; } }
+      for (const o of labels) {
+        if (o.owner === a.id || o.owner === b.id || o.x > x1 || o.x + o.w < x0 || o.y > y1 || o.y + o.h < y0) continue;
+        if (pts.some((p) => inside(p, o, 0))) { overCaption = true; break; }
+      }
     }
     if (pts.length) note(pts);
     if (pts.length && (polyHits(pts, all, new Set(fromArrayCell ? [b.id] : [a.id, b.id])) > 0 || overCaption)) bad.push(r);
@@ -861,19 +947,30 @@ function routeLinksCompute(links: Link[], boxes: Record<string, Box>, sceneW: nu
   const perSource = new Map<string, number>(); for (const g of good) perSource.set(g.a.id, (perSource.get(g.a.id) ?? 0) + 1);
   const small = (i: number) => (perSource.get(good[i].a.id) ?? 0) <= 8;
   const grid = new Map<string, { i: number; x: number; y: number }[]>(), CELL = 6;
-  good.forEach((g, i) => { if (!small(i)) return; g.pts.forEach((p, k) => { if (k < 7 || k > g.pts.length - 8) return; const key = `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}`; (grid.get(key) ?? grid.set(key, []).get(key)!).push({ i, x: p.x, y: p.y }); }); });
+  good.forEach((g, i) => {
+    if (!small(i)) return;
+    g.pts.forEach((p, k) => {
+      if (k < 7 || k > g.pts.length - 8) return;
+      const key = `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}`; (grid.get(key) ?? grid.set(key, []).get(key)!).push({ i, x: p.x, y: p.y });
+    });
+  });
   const moved = new Set<number>();
   good.forEach((g, i) => {
     if (moved.has(i) || !small(i)) return;
     const near = new Map<number, number>();
     g.pts.forEach((p, k) => { if (k < 7 || k > g.pts.length - 8) return; const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL), seen = new Set<number>();
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const q of grid.get(`${cx + dx},${cy + dy}`) ?? []) if (q.i > i && !moved.has(q.i) && !seen.has(q.i) && good[q.i].link.to !== g.link.to && Math.hypot(q.x - p.x, q.y - p.y) < 6) { seen.add(q.i); near.set(q.i, (near.get(q.i) ?? 0) + 1); } });
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const q of grid.get(`${cx + dx},${cy + dy}`) ?? [])
+        if (q.i > i && !moved.has(q.i) && !seen.has(q.i) && good[q.i].link.to !== g.link.to && Math.hypot(q.x - p.x, q.y - p.y) < 6) {
+          seen.add(q.i); near.set(q.i, (near.get(q.i) ?? 0) + 1);
+        } });
     for (const [j, c] of near) if (c >= 14) moved.add(j);   // 14 samples x 6px is about 80px side by side, closer than 6px
   });
   // One source with a side-by-side pair sends all its arrows through channels, so they stay in one consistent family.
   const movedSrc = new Set([...moved].map((j) => good[j].a.id));
   good.forEach((g, j) => { if (movedSrc.has(g.a.id)) moved.add(j); });
-  for (const j of moved) { const g = good[j], a = g.a, link = g.link, b = boxes[link.to], fromArrayCell = a.kind === 'array' && !link.port, m = basePath(link, boxes)!.match(/^M\s+(-?[\d.]+)\s+(-?[\d.]+)/)!;
+  for (const j of moved) {
+    const g = good[j], a = g.a, link = g.link, b = boxes[link.to], fromArrayCell = a.kind === 'array' && !link.port,
+      m = basePath(link, boxes)!.match(/^M\s+(-?[\d.]+)\s+(-?[\d.]+)/)!;
     bad.push({ link, a, b, start: fromArrayCell ? { x: a.x + cellCentre(link.cell ?? 0), y: a.y + a.h + 20 } : { x: a.x + Number(m[1]), y: a.y + Number(m[2]) }, base: '' }); }
   if (!bad.length) return { maxX: 0, maxY, needs };
   // Gutter columns: arrows going up are ordered so the one reaching highest sits outermost; arrows going down so the lowest does.
@@ -910,7 +1007,10 @@ function routeLinksCompute(links: Link[], boxes: Record<string, Box>, sceneW: nu
       const ex = r.b.x + r.b.w - 10;
       let best: Pt[] | null = null;
       const rk = topRank.get(r.link) ?? 0;
-      for (const off of [8 + rk * 7, 4 + rk * 7, 12 + rk * 7]) { const t = [...pts, { x: gx, y: r.b.y - off }, { x: ex, y: r.b.y - off }, { x: ex, y: r.b.y - 3 }]; if (!segHits(t.slice(pts.length - 1), labels, (l) => l.id === `${r.b.id}:id` || l.id === `${r.a.id}:id`)) { best = t; break; } }
+      for (const off of [8 + rk * 7, 4 + rk * 7, 12 + rk * 7]) {
+        const t = [...pts, { x: gx, y: r.b.y - off }, { x: ex, y: r.b.y - off }, { x: ex, y: r.b.y - 3 }];
+        if (!segHits(t.slice(pts.length - 1), labels, (l) => l.id === `${r.b.id}:id` || l.id === `${r.a.id}:id`)) { best = t; break; }
+      }
       pts.splice(0, pts.length, ...(best ?? [...pts, { x: gx, y: r.b.y - 8 - rk * 7 }, { x: ex, y: r.b.y - 8 - rk * 7 }, { x: ex, y: r.b.y - 3 }]));
     }
     routeOf.set(r.link, rounded(pts, r.a));
@@ -922,7 +1022,10 @@ function routeLinksCompute(links: Link[], boxes: Record<string, Box>, sceneW: nu
 // Resample a polyline to roughly 6px steps.
 function densify(pts: Pt[]): Pt[] {
   const out: Pt[] = [];
-  for (let i = 1; i < pts.length; i++) { const n = Math.max(1, Math.ceil(Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) / 6)); for (let k = 0; k < n; k++) out.push({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k / n, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k / n }); }
+  for (let i = 1; i < pts.length; i++) {
+    const n = Math.max(1, Math.ceil(Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) / 6));
+    for (let k = 0; k < n; k++) out.push({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k / n, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k / n });
+  }
   if (pts.length) out.push(pts[pts.length - 1]);
   return out;
 }

@@ -53,7 +53,8 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
   const { boxes } = layoutFrames(event), changed = changedRows(event, prev);
   let arrowNo = 0;
   return <g className="frames" data-testid="frames">
-    {boxes.map((fb, fi) => <g key={`${fb.frame.depth}:${fb.frame.function}`} className={`frame-box${fb.current ? ' current' : ' suspended'}`} data-testid={`frame-${fi}`} transform={`translate(${FRAMES.x} ${fb.y})`}>
+    {boxes.map((fb, fi) => <g key={`${fb.frame.depth}:${fb.frame.function}`} className={`frame-box${fb.current ? ' current' : ' suspended'}`} data-testid={`frame-${fi}`}
+      transform={`translate(${FRAMES.x} ${fb.y})`}>
       <title>{`${frameTitle(fb.frame)}, ${fb.current ? 'current frame' : `suspended at line ${fb.frame.line}`}`}</title>
       <rect className="frame-rect" width={FRAMES.w} height={fb.h} rx="8"/>
       <text className="frame-head" x="8" y="16">{clip(frameTitle(fb.frame), 16)}</text>
@@ -75,13 +76,18 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
           const lane = Math.max(4 - fb.y, tagTop - 16 - 4 * (k % 4)), turn = FRAMES.w + 6 + 4 * (k % 6);
           path = `M ${sx} ${sy} L ${turn - 8} ${sy} Q ${turn} ${sy} ${turn} ${sy + Math.sign(lane - sy) * 8} L ${turn} ${lane + Math.sign(sy - lane) * 8} Q ${turn} ${lane} ${turn + 8} ${lane} L ${tx - 8} ${lane} Q ${tx} ${lane} ${tx} ${lane + 8} L ${tx} ${tagTop - 2}`;
         }
-        return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`} data-testid={`var-${fi}-${r.name}`} data-target={target} data-name={r.isReturn ? undefined : r.name}>
+        return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`}
+          data-testid={`var-${fi}-${r.name}`} data-target={target} data-name={r.isReturn ? undefined : r.name}>
           <title>{`${r.name}: ${target ? `refers to ${target}` : show(r.value, nullWord, 80)}`}</title>
           <rect className="frame-row-bg" x="2" y={y} width={FRAMES.w - 4} height={FRAMES.row}/>
           <text className="frame-name" x="8" y={cy + 4}>{clip(r.name, 11)}</text>
           {target ? (tb ? <circle className="frame-dot" cx={FRAMES.w - 10} cy={cy} r="4"/> : <text className="frame-val" x={FRAMES.w - 8} y={cy + 4} textAnchor="end">→ {target}</text>)
-            : <text className={`frame-val${isNull ? ' null' : ''}`} x={FRAMES.w - 8} y={cy + 4} textAnchor="end">{oldVal !== undefined && <tspan className="old-val" data-testid="old-val">{clip(show(oldVal, nullWord, 8), 7)}</tspan>}{oldVal !== undefined && ' '}{r.muted ? (r.value.kind === 'opaque' && r.value.type === 'type' ? 'class' : r.value.kind === 'opaque' ? r.value.type.replace(/^builtin_function_or_method$/, 'function') : '') : clip(show(r.value, nullWord, 14), 12)}</text>}
-          {path && <path className={`var-arrow${fb.current ? '' : ' quiet'}`} d={path} data-from={`${fi}:${r.name}`} data-to={target} markerEnd={fb.current ? 'url(#cv-var-head)' : 'url(#cv-var-head-quiet)'}/>}
+            : <text className={`frame-val${isNull ? ' null' : ''}`} x={FRAMES.w - 8} y={cy + 4} textAnchor="end">
+              {oldVal !== undefined && <tspan className="old-val" data-testid="old-val">{clip(show(oldVal, nullWord, 8), 7)}</tspan>}{oldVal !== undefined && ' '}
+              {r.muted ? (r.value.kind === 'opaque' && r.value.type === 'type' ? 'class' : r.value.kind === 'opaque' ? r.value.type.replace(/^builtin_function_or_method$/, 'function') : '')
+                : clip(show(r.value, nullWord, 14), 12)}</text>}
+          {path && <path className={`var-arrow${fb.current ? '' : ' quiet'}`} d={path} data-from={`${fi}:${r.name}`} data-to={target}
+            markerEnd={fb.current ? 'url(#cv-var-head)' : 'url(#cv-var-head-quiet)'}/>}
         </g>;
       })}
     </g>)}

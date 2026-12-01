@@ -4,7 +4,7 @@ import { parseTrace } from '../src/parseTrace';
 import { buildLineIndex, isStop, nextStop, prevStop, stopIndexes, unreachedLines } from '../src/breakpoints';
 const load = (n: string) => parseTrace(readFileSync(new URL(`../public/examples/${n}.trace.json`, import.meta.url), 'utf8'));
 
-// Expected indexes below were read by hand from the recorded events (see HAND_CHECKS.md style):
+// Expected indexes below were read by hand from the recorded events (see docs/HAND_CHECKS.md style):
 // 02_loop: the loop header (source line 2) is evaluated before each pass; the body is line 3.
 describe('breakpoints stop on recorded line events', () => {
   const loop = load('02_loop'), index = buildLineIndex(loop.events);

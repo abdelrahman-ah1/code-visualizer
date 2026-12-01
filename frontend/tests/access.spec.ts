@@ -1,7 +1,7 @@
 // Access marks in the browser: the step's line touched a cell, so the cell wears a ring. Screenshots go to SHOTS_DIR.
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 const SHOTS = process.env.SHOTS_DIR || 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
 
@@ -99,7 +99,10 @@ test('a recording made before access marking draws no rings', async ({ page }) =
   test.setTimeout(90000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page.getByLabel('Example trace').selectOption('04_list_mutation');
+  // The bundled example with its access marks removed: what a recording from an older tracer looks like.
+  const old = JSON.parse(readFileSync(new URL('../public/examples/04_list_mutation.trace.json', import.meta.url), 'utf8'));
+  for (const e of old.events) delete e.accesses;
+  await page.locator('input[type=file]').setInputFiles({ name: 'old.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(old)) });
   await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 30000 });
   for (const i of [1, 2, 3, 4]) { await seek(page, i); expect(await rings(page).count()).toBe(0); }
 });

@@ -5,6 +5,14 @@ import { describeStep, namesFor, show } from '../src/changes';
 import type { Trace } from '../src/types';
 
 const load = (name: string) => parseTrace(readFileSync(new URL(`../public/examples/${name}.trace.json`, import.meta.url), 'utf8'));
+// A bundled recording changed before it is read (parsed traces are frozen), for cases no current recording shows.
+const loadEdited = (name: string, change: (raw: any) => void) => {
+  const raw = JSON.parse(readFileSync(new URL(`../public/examples/${name}.trace.json`, import.meta.url), 'utf8'));
+  change(raw);
+  return parseTrace(JSON.stringify(raw));
+};
+// Older recordings dropped a leaked object from the heap instead of keeping it as an orphan: the same from step `from` on.
+const dropHeapFrom = (from: number) => (raw: any) => { for (const e of raw.events.slice(from)) e.heap = {}; };
 const at = (t: Trace, i: number, nullWord = 'None') => describeStep(t.events[i - 1], t.events[i], nullWord, t.source.split('\n'));
 const texts = (t: Trace, i: number, nullWord = 'None') => at(t, i, nullWord).changes.map((c) => c.text);
 
@@ -62,11 +70,15 @@ describe('describeStep: what the previous line did', () => {
     const o = load('08_stdout_input');
     expect(texts(o, o.events.length - 1)).toContain('Printed: Hello Ada');
   });
-  it('C++: null pointers and objects that drop out of the recording', () => {
+  it('C++: null pointers, a leaked node, and objects that drop out of the recording', () => {
     const t = load('cpp_07_memory_leak');
-    const i = t.events.findIndex((e, k) => k > 0 && Object.keys(t.events[k - 1].heap).length > Object.keys(e.heap).length);
+    // The step after `n = nullptr;`: the node is still allocated but nothing reaches it (the recording keeps it, as an orphan).
+    const i = t.events.findIndex((e, k) => k > 0 && t.events[k - 1].frames.at(-1)!.locals.n?.kind === 'ref' && e.frames.at(-1)!.locals.n?.kind === 'scalar');
     expect(texts(t, i, 'null')).toContain('n: o1 → null');
-    expect(texts(t, i, 'null').some((s) => s.startsWith('No longer reachable: Node o1'))).toBe(true);
+    expect(texts(t, i, 'null')).toContain('Node o1 became unreachable without being freed (a leak)');
+    // A recording that drops the object instead (older recordings did) still says what became of it.
+    const old = loadEdited('cpp_07_memory_leak', dropHeapFrom(i));
+    expect(texts(old, i, 'null').some((s) => s.startsWith('No longer reachable: Node o1'))).toBe(true);
   });
   it('freed and leaked flags are reported once, when they appear', () => {
     const base = { step: 1, event: 'line' as const, line: 1, frames: [{ depth: 0, function: 'main', line: 1, locals: {} }], stdout: '', stderr: '', truncated: [] };
@@ -117,7 +129,11 @@ describe('simple view: objects named by their variables, not by IDs', () => {
     const t = load('cpp_07_memory_leak'), texts = all(t, 'null');
     noIds(texts);
     expect(texts).toContain('n: a Node → null');
-    expect(texts).toContain('No longer reachable: the Node n referred to');
+    expect(texts).toContain('a Node became unreachable without being freed (a leak)');
+    // A recording that drops the object instead (older recordings did): named by the variable that used to reach it.
+    const gone = t.events.findIndex((e) => e.frames.at(-1)!.locals.n?.kind === 'scalar' && e.step > 1);
+    const old = loadEdited('cpp_07_memory_leak', dropHeapFrom(gone));
+    expect(all(old, 'null')).toContain('No longer reachable: the Node n referred to');
   });
   it('a field pointing at an unnamed object says "a T", not a circular path', () => {
     const texts = all(load('cpp_04_binary_tree_insert'), 'null');

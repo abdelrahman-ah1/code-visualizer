@@ -1,7 +1,9 @@
 # C++ support: what it covers and what it does not (Milestone 5)
 
 See WSL_SETUP.md for Windows (WSL2). Run C++ with the Language selector set to C++. There is no automatic language detection yet (deferred).
-Needs `g++` and `gdb` on the machine running the backend. Verified on Linux (Ubuntu 22.04, g++ 11.4, gdb 12.1) only.
+Needs `g++` and `gdb` (and `objdump`, which comes with g++) on the machine running the backend. Verified on Linux: Ubuntu 22.04
+(g++ 11.4, gdb 12.1) when Milestone 5 was built, and Ubuntu 24.04 (gdb 15.1 with g++ 11 to 14) since; see "Compiler and debugger
+versions" below for what each covers.
 Windows and macOS (especially Apple Silicon, where gdb is hard to set up) are NOT verified. On Windows, use WSL.
 
 ## How a run works
@@ -9,6 +11,30 @@ Windows and macOS (especially Apple Silicon, where gdb is hard to set up) are NO
 2. Compile with `-g -O0 -fno-inline -std=c++17 -Wall -Wextra`. Compiler errors and warnings become Findings with a line.
 3. Two runs in parallel: (a) gdb steps the program line by line and records the trace; (b) a separate native run with
    AddressSanitizer + UndefinedBehaviorSanitizer + LeakSanitizer.
+
+## Compiler and debugger versions
+The tracer uses the `g++` on PATH, or the one named in `CODEVIZ_GPP` (likewise `CODEVIZ_GDB`, `CODEVIZ_OBJDUMP`).
+Which steps a recording contains must not depend on the version: `backend/tests/test_cpp_steps.py` checks every bundled
+example against its recording, and CI runs it with g++ 11, 13 and 14.
+Two version effects the tracer corrects for:
+- g++ 13 and later tag calls with a DWARF "discriminator", and gdb then drops the line-table entry that starts the rest
+  of the caller's line after a call returns (in `return n * fact(n - 1);`, the multiplication). The tracer reads the
+  program's own line table with `objdump --dwarf=decodedline` and stops there anyway (a one-off breakpoint on the
+  return address). g++ 11 did the same on lines with an `if`/`else` on one line, which this also fixes.
+- When library code has debug information (libstdc++ templates such as `std::string`, or the C library when the
+  `libc6-dbg` package is installed), gdb steps into it. The tracer runs back out and no longer records the line it
+  returns to as a second step.
+  At a function's closing brace these stops are kept on purpose: they show library objects after their destructors ran
+  (for example a vector whose buffer was released).
+Without `objdump` the first correction is skipped and the step back into the caller can be missing with g++ 13+.
+
+What was checked, on Ubuntu 24.04 with gdb 15.1: the full backend test suite with g++ 13 and g++ 11; the step test with
+g++ 11, 12, 13 and 14; and 45 of the 46 C++ programs in the repository (examples and test programs) give identical steps
+with all four. Not yet checked: the two corrections with gdb 12 (Ubuntu 22.04).
+Known difference: with g++ 12 only, `backend/tests/cpp_programs/hash_chain.cpp` gets extra steps on line 9
+(`t->buckets[i] = new Entry{k, v, t->buckets[i]};`, a `new` that copies a `std::string`): g++ 12 marks part of that line
+as the function's closing line, and the recording shows a return and a new call that did not happen. It was already so
+before the corrections above. g++ 12 is not the default compiler of Ubuntu 22.04 (g++ 11) or 24.04 (g++ 13).
 
 ## The program runs more than once
 A normal run executes your program twice, at the same time: once under gdb (the recording) and once natively with the sanitizers

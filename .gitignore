@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 .venv/
 *.trace.json
-!examples/*.trace.json
+# The viewer's bundled recordings (written by make_examples.py) are part of the repository.
+!frontend/public/examples/*.trace.json
 .codeviz-token
