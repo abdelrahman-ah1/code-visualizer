@@ -2,7 +2,7 @@
 
 An interactive web app that records the execution of unmodified **Python** or **C++** source and replays it step by step: stack frames, variables, heap objects, references, and data structures (linked lists, arrays, trees, graphs).
 
-Status: Milestones 1 to 6 are done. See `plan.md` for the roadmap.
+Status: Milestones 1 to 6 are done; Milestone 7 (evaluation, documentation, reproducible demos) is in progress. See `plan.md` for the roadmap.
 
 > **Local use only, trusted programs only.** Traced code runs as your OS user and can read files and use the network. A separate process, resource limits and a temporary working directory are not a sandbox. Do not expose the backend publicly or run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
 
@@ -18,6 +18,13 @@ React + TypeScript UI  ->  FastAPI backend (127.0.0.1)  ->  Python tracer (sys.s
 ```
 
 Replay happens entirely in the browser from saved snapshots. Stepping back never re-runs your program and cannot undo file or network effects.
+
+The design in four points (the full version, with the reasons and the alternatives considered, is `docs/ARCHITECTURE.md`):
+
+- **Record once, replay anywhere.** The program runs once under a tracer that saves the visible state before every line. Backward steps cost the same as forward ones, and a class, a study or an exported file all see identical steps.
+- **One contract for two languages.** The Python tracer (`sys.settrace`) and the C++ tracer (gdb stepping, plus a separate AddressSanitizer run for memory errors) write the same versioned JSON. The viewer understands only that format, so C++ was added without changing replay.
+- **Pictures that hold still.** Each object keeps its place between steps (remembered by identity, with hysteresis), so a learner can follow a node while a list is spliced or a tree rebalances.
+- **Local and bounded.** The backend listens on 127.0.0.1 only and checks host, origin and a per-session token; every run has time, event, object and output limits, and a run that hits one is still a replayable recording that says which limit ended it.
 
 ## What you see while stepping
 
@@ -84,6 +91,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 
 ## Documentation
 
+- `docs/ARCHITECTURE.md`: how the parts fit, the safety model, measured performance and the design decisions
 - `TRACE_FORMAT.md`: trace event semantics and schema rules (the contract between tracer and UI)
 - `CPP_LIMITS.md`: what C++ support covers and what it does not
 - `backend/README.md`: API, limits and error codes
