@@ -196,7 +196,8 @@ section 8) rather than a configuration flag.
 ## 8. Performance, as measured
 
 Numbers come from `docs/frontend/PERF_REPORT.md` (one CPU core, headless Chrome) and the browser tests; they are
-measurements in one environment, not guarantees.
+measurements in one environment, not guarantees. `docs/EVALUATION.md` has newer measurements of recording and replay
+cost as programs grow, rerun with `evaluate.py`.
 
 | What | Result |
 |---|---|
