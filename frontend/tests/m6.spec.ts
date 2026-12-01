@@ -12,11 +12,11 @@ async function run(page: Page, code: string, lang: 'python' | 'cpp' = 'python') 
   if (lang === 'cpp') await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel(lang === 'cpp' ? 'C++ source code' : /source code/).fill(code);
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 30000 });
   await page.waitForTimeout(300);
 }
-const count = async (page: Page) => Number((await page.getByText(/Event 1 of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
-const seek = async (page: Page, i: number) => { await page.getByLabel('Event timeline').fill(String(i)); await page.waitForTimeout(15); };
+const count = async (page: Page) => Number((await page.getByText(/Step 1 of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
+const seek = async (page: Page, i: number) => { await page.getByLabel('Step timeline').fill(String(i)); await page.waitForTimeout(15); };
 const positions = (page: Page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-testid^="box-"]')].map((g) => [g.getAttribute('data-testid'), [Number(g.getAttribute('data-x')), Number(g.getAttribute('data-y'))]])));
 const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running').length === 0, null, { timeout: 5000 }).then(() => page.waitForTimeout(150));
 

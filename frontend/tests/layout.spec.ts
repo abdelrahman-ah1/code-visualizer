@@ -49,12 +49,12 @@ for (const [name, code, lang] of cases) {
     if (lang === 'cpp') await page.getByLabel('Language').selectOption('cpp');
     await page.getByLabel(lang === 'cpp' ? 'C++ source code' : /source code/).fill(code);
     await page.getByRole('button', { name: 'Run and record' }).click();
-    await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 40000 });
-    const count = Number((await page.getByText(/Event 1 of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
+    await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 40000 });
+    const count = Number((await page.getByText(/Step 1 of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
     const picks = [...new Set(Array.from({ length: Math.min(count, 40) }, (_, k) => Math.round((k * (count - 1)) / Math.max(Math.min(count, 40) - 1, 1))))];
     let arrowsSeen = 0; const problems: string[] = [];
     for (const i of picks) {
-      await page.getByLabel('Event timeline').fill(String(i)); await settle(page);
+      await page.getByLabel('Step timeline').fill(String(i)); await settle(page);
       const r = await stray(page); arrowsSeen += r.arrows;
       r.bad.forEach((b) => problems.push(`step ${i}: ${b}`));
     }

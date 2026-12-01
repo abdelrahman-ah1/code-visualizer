@@ -16,7 +16,7 @@ test('Run uses node-pool/2, plain save stays v1.0 and compact save and export re
   await page.goto('/');
   await page.getByLabel(/source code/).fill(PRINTY);
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await page.getByText(/Event 1 of \d+/).waitFor({ timeout: 20000 });
+  await page.getByText(/Step 1 of \d+/).waitFor({ timeout: 20000 });
   expect(JSON.parse(bodies[0]).pooled).toBe(true);
   expect(JSON.parse(responseText).encoding).toBe('node-pool/3');   // the growing list is sent as deltas
   const last = page.getByRole('button', { name: 'Last', exact: true });
@@ -26,7 +26,7 @@ test('Run uses node-pool/2, plain save stays v1.0 and compact save and export re
   expect(finalView).toContain('row 39');
   expect(finalView).toContain('\u00e9\uD83D\uDE00');
 
-  const save = async (name: string, file: string) => { const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); await dl.saveAs(file); return gunzipSync(readFileSync(file)).toString('utf8'); };
+  const save = async (name: string, file: string) => { await page.getByRole('button', { name: 'Save or share' }).click(); const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]); await dl.saveAs(file); return gunzipSync(readFileSync(file)).toString('utf8'); };
   const plain = await save('Save recording (.json.gz)', `${OUT}/plain.json.gz`);
   const plainJson = JSON.parse(plain);
   expect(plainJson.schema_version).toBe('codeviz.trace/1.0');
@@ -40,7 +40,7 @@ test('Run uses node-pool/2, plain save stays v1.0 and compact save and export re
   for (const [file, type] of [[`${OUT}/plain.json.gz`, 'plain'], [`${OUT}/compact.json.gz`, 'compact']]) {
     await page.goto('/');
     await page.locator('input[type=file]').first().setInputFiles({ name: 'rec.json.gz', mimeType: 'application/gzip', buffer: readFileSync(file) });
-    await page.getByText(/Event 1 of \d+/).waitFor({ timeout: 20000 });
+    await page.getByText(/Step 1 of \d+/).waitFor({ timeout: 20000 });
     await page.getByRole('button', { name: 'Last', exact: true }).click();
     const v = await shown();
     expect(v, type).toContain('row 39');
@@ -53,7 +53,8 @@ test('offline export of a pooled Run opens in a fresh page with no backend and s
   await page.goto('/');
   await page.getByLabel(/source code/).fill(PRINTY);
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await page.getByText(/Event 1 of \d+/).waitFor({ timeout: 20000 });
+  await page.getByText(/Step 1 of \d+/).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export session (.html)' }).click()]);
   const file = `${OUT}/export.session.html`; await dl.saveAs(file);
   const html = readFileSync(file, 'utf8');
@@ -61,7 +62,7 @@ test('offline export of a pooled Run opens in a fresh page with no backend and s
   const ctx = await browser.newContext({ offline: true }); const viewer = await ctx.newPage();
   const errors: string[] = []; viewer.on('pageerror', (e) => errors.push(String(e)));
   await viewer.goto('file://' + file);
-  await viewer.getByText(/Event 1 of \d+/).waitFor({ timeout: 20000 });
+  await viewer.getByText(/Step 1 of \d+/).waitFor({ timeout: 20000 });
   await viewer.getByRole('button', { name: 'Last', exact: true }).click();
   const v = await viewer.locator('body').innerText();
   expect(v).toContain('row 39');
@@ -76,6 +77,6 @@ test('a run stopped by the event limit says which limit and its value', async ({
   await page.getByLabel('Event limit').selectOption({ index: 0 });
   const chosen = Number(await page.getByLabel('Event limit').inputValue());
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await page.getByText(/Event 1 of \d+/).waitFor({ timeout: 20000 });
+  await page.getByText(/Step 1 of \d+/).waitFor({ timeout: 20000 });
   await expect(page.locator('.run-status')).toContainText(`${chosen.toLocaleString('en-US')}-event limit`);
 });

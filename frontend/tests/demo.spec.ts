@@ -38,7 +38,7 @@ test('Demo 3: record your own program, then follow it with a breakpoint and a wa
   await expect(page.getByTestId('backend-state')).toContainText('Backend online');
   await page.getByLabel('Example program').selectOption('18_fibonacci_memo');
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 30000 });
   await page.getByRole('button', { name: 'Breakpoint on line 9' }).click();
   await page.getByRole('tab', { name: 'Watch' }).click();
   await page.getByLabel('Watch expression').fill('result');
@@ -61,8 +61,8 @@ test('Demo 4: a C++ use after free, found and explained', async ({ page }) => {
   const findings = page.getByTestId('diagnostics');
   await expect(findings).toContainText('Memory used after it was freed');
   await expect(findings).toContainText('freed on line 5, allocated on line 4');
-  await button(page, 'Next').click(); await button(page, 'Next').click();   // Event 3 of 5: the step after `delete n;`
-  await expect(page.getByText('Event 3 of 5')).toBeVisible();
+  await button(page, 'Next').click(); await button(page, 'Next').click();   // Step 3 of 5: the step after `delete n;`
+  await expect(page.getByText('Step 3 of 5')).toBeVisible();
   await expect(changes(page)).toContainText('Node o1 was freed (delete). Pointers to it are now dangling');
   await expect(page.getByTestId('box-o1')).toContainText('(freed)');
 });

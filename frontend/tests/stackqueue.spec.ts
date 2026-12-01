@@ -13,11 +13,11 @@ async function run(page: Page, code: string, lang: 'python' | 'cpp' = 'python') 
   if (lang === 'cpp') await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel(lang === 'cpp' ? 'C++ source code' : /source code/).fill(code);
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 30000 });
   await page.waitForTimeout(300);
 }
-const count = async (page: Page) => Number((await page.getByText(/Event \d+ of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
-const seek = async (page: Page, i: number) => { await page.getByLabel('Event timeline').fill(String(i)); await page.waitForTimeout(15); };
+const count = async (page: Page) => Number((await page.getByText(/Step \d+ of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
+const seek = async (page: Page, i: number) => { await page.getByLabel('Step timeline').fill(String(i)); await page.waitForTimeout(15); };
 const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running').length === 0, null, { timeout: 5000 }).then(() => page.waitForTimeout(150));
 // Seek forward until `testid` shows up (or give up at the last event).
 async function seekUntil(page: Page, testid: string): Promise<boolean> {

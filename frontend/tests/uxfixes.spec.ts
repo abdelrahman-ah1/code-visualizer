@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 // Fixes from the UI review: hints inside the details tabs, arrow keys after a click, links into the Heap tab, each
 // language's own null word, step controls that stay on screen, and an editor that matches the recording.
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
-const step = (page: Page) => page.getByLabel('Event timeline');
+const step = (page: Page) => page.getByLabel('Step timeline');
 const load = (page: Page, name: string) => page.getByLabel('Example trace').selectOption(name);
 
 test('hints inside the details tabs are shown', async ({ page }) => {
@@ -67,11 +67,13 @@ test('Python values read None, C++ values read null', async ({ page }) => {
 test('the fixture menu puts the program in the editor, but never over code the reader typed', async ({ page }) => {
   await load(page, 'cpp_06_use_after_free');
   await expect(page.getByLabel('Language')).toHaveValue('cpp');
+  await page.getByRole('button', { name: 'Edit code' }).click();             // the editor folds away when a recording opens
   await expect(page.getByLabel('C++ source code')).toHaveValue(/delete n;/);
   await expect(page.getByTestId('editor-differs')).toHaveCount(0);
   await page.getByLabel('C++ source code').fill('// my own program\n');
   await expect(page.getByTestId('stale-note')).toBeVisible();
   await load(page, '05_alias');
+  await page.getByRole('button', { name: 'Edit code' }).click();
   await expect(page.getByLabel('C++ source code')).toHaveValue('// my own program\n');
   await expect(page.getByTestId('editor-differs')).toBeVisible();
   await page.getByTestId('editor-differs').getByRole('button', { name: 'Put this program in the editor' }).click();

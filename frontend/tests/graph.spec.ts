@@ -27,7 +27,7 @@ test('every captured object is drawn, with pointer arrows, and zoom/pan work', a
   await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel('C++ source code').fill(CODE);
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 25000 });
   await page.waitForTimeout(400);
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   const heap = await page.evaluate(() => 0);
@@ -76,7 +76,7 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light'], [390, 8
     await page.getByLabel('C++ source code').fill(BIG);
     if (theme === 'light') await page.getByRole('button', { name: 'Light mode', exact: true }).click();
     await page.getByRole('button', { name: 'Run and record' }).click();
-    await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 60000 });
     await page.getByRole('button', { name: 'Last', exact: true }).click();
     await page.waitForTimeout(800);
     const info = await page.evaluate(() => ({ boxes: document.querySelectorAll('[data-testid^="box-"]').length, text: document.querySelector('.structures')?.textContent?.slice(0, 80) }));
@@ -111,7 +111,7 @@ int main() {
 `);
   const raw = page.waitForResponse((r) => r.url().includes('/api/trace') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 25000 });
   const trace = await (await raw).json();
   const last = trace.events.at(-1), obj = Object.values(last.heap)[0] as { fields: Record<string, { value: unknown; truncated?: boolean }> };
   console.log('CAPTURED', JSON.stringify(obj.fields));

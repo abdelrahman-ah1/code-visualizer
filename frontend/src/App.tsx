@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { Trace } from './types';
 import { MAX_BYTES, parseTrace } from './parseTrace';
+import { nullWordOf } from './replay';
 import { Replay } from './components/Replay';
 import { RunPanel } from './components/RunPanel';
 import type { Language, RunInfo } from './components/RunPanel';
@@ -10,6 +11,7 @@ import { encodeNodePool } from './nodepool';
 import { GZIP_EXT, gunzipText, gzipSupported, gzipText, isGzip } from './gzip';
 import { MAX_WATCHES, parseWatch } from './watch';
 import { Info } from './components/Info';
+import { ExportMenu } from './components/ExportMenu';
 import { CARDS, EXAMPLES } from './examples';
 
 // Set when this page is an exported session file: the trace is already inside the page.
@@ -23,6 +25,10 @@ const DRAFT_KEY = 'codeviz.draft.v1';
 // Visualization plan D4: "Simple view" hides object IDs and technical side notes for beginners. Remembered in this browser.
 const DETAIL_KEY = 'codeviz.detail.v1';
 const readSimple = () => { try { return localStorage.getItem(DETAIL_KEY) === 'simple'; } catch { return false; } };
+// The theme follows the system setting until the reader picks one; the choice is then remembered in this browser.
+const THEME_KEY = 'codeviz.theme.v1';
+const systemDark = () => typeof matchMedia !== 'function' || !matchMedia('(prefers-color-scheme: light)').matches;
+const storedTheme = (): boolean | null => { try { const t = localStorage.getItem(THEME_KEY); return t === 'dark' ? true : t === 'light' ? false : null; } catch { return null; } };
 const STARTERS: Record<Language, string> = {
   python: 'a = [1]\nb = a\nb.append(2)\nprint(a)\n',
   cpp: '#include <iostream>\n\nint main() {\n    int* p = new int(5);\n    int* q = p;\n    *q = 7;\n    std::cout << *p << "\\n";\n    delete p;\n    return 0;\n}\n',
@@ -41,7 +47,6 @@ function readDraft(): Draft {
   } catch { /* unreadable draft: start fresh */ }
   return { source: STARTERS.python, stdin: '', language: 'python', edited: false };
 }
-const isCppTrace = (t: Trace) => /g\+\+|gcc|clang|c\+\+/i.test(t.runtime.implementation);
 
 function initial(): { trace: Trace | null; error: string } {
   if (!embedded) return { trace: null, error: '' };
@@ -52,18 +57,28 @@ function initial(): { trace: Trace | null; error: string } {
 export function App() {
   const start = useRef(initial()).current;
   const [trace, setTrace] = useState<Trace | null>(start.trace), [name, setName] = useState(embedded ? 'Shared session' : '');
-  const [error, setError] = useState(start.error), [notice, setNotice] = useState(''), [dark, setDark] = useState(true), [simple, setSimple] = useState(readSimple), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(start.error), [notice, setNotice] = useState(''), [dark, setDark] = useState(() => storedTheme() ?? systemDark()), [simple, setSimple] = useState(readSimple), [busy, setBusy] = useState(false);
   const revision = useRef(0), rawText = useRef(''), [loaded, setLoaded] = useState(0);
   // M4 state that outlives one recording: the editor draft, breakpoints and watches.
   const [editorOpen, setEditorOpen] = useState(true), [draft, setDraft] = useState(readDraft), [ranSource, setRanSource] = useState<string | null>(null), [runStats, setRunStats] = useState('');
   const [breakpoints, setBreakpoints] = useState<ReadonlySet<number>>(new Set()), [watches, setWatches] = useState<string[]>([]);
 
+  // While the reader has not picked a theme, follow the system when it changes (for example at sunset).
+  useEffect(() => {
+    if (storedTheme() !== null || typeof matchMedia !== 'function') return;
+    const mq = matchMedia('(prefers-color-scheme: light)'), follow = () => { if (storedTheme() === null) setDark(!mq.matches); };
+    mq.addEventListener('change', follow);
+    return () => mq.removeEventListener('change', follow);
+  }, []);
   useEffect(() => {
     if (embedded) return;
     const timer = window.setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* storage full or blocked: draft just won't persist */ } }, 400);
     return () => window.clearTimeout(timer);
   }, [draft]);
 
+  // Once, right after a new recording is on the page and before it is painted. Nothing above the replay changes height
+  // after this render, so there is no need to scroll again later (two late timers used to move the page under the reader).
+  useLayoutEffect(() => { if (loaded && !embedded) document.querySelector('.replay-root')?.scrollIntoView({ block: 'start' }); }, [loaded]);
   function begin() { const id = ++revision.current; setBusy(true); setError(''); return id; }
   // Parses and validates (parseTrace) before anything is shown, then swaps the recording in. True when it was shown.
   function accept(raw: string, label: string, id: number, fromRun = false): boolean {
@@ -73,11 +88,9 @@ export function App() {
       // A pooled recording is not kept as text (the parsed trace is enough): the plain 1.0 text is rebuilt when someone saves.
       rawText.current = raw.includes('"encoding":"node-pool/') ? REBUILD_ON_SAVE : raw;
       setTrace(next); setName(label); setLoaded(id); setRanSource(fromRun ? next.source : null);
-      if (fromRun) { // after a run, the editor folds away so the replay fits the screen
-        setEditorOpen(false);
-        const go = () => (document.querySelector('.replay-root') ?? document.getElementById('replay'))?.scrollIntoView({ block: 'start' });
-        setTimeout(go, 150); setTimeout(go, 700);
-      }
+      // Whatever opened it (a run, an example, a file), the editor folds away and the page scrolls to the replay (the
+      // layout effect below), so the replay gets the screen.
+      if (!embedded) setEditorOpen(false);
       setRunStats(`${next.events.length.toLocaleString()} events validated in ${Math.max(1, Math.round(ms))} ms`);
       if (!fromRun) setBreakpoints(new Set()); // a different program: old line numbers mean nothing
       return true;
@@ -124,7 +137,6 @@ export function App() {
     const id = begin();
     accept(raw, 'editor-run', id, true);
     setRunStats((s) => `${s}. Backend round trip ${Math.round(info.roundTripMs)} ms`);
-    requestAnimationFrame(() => document.getElementById('replay')?.scrollIntoView({ block: 'start' }));
   };
   const toggleBreakpoint = useCallback((line: number) => setBreakpoints((current) => { const next = new Set(current); if (!next.delete(line)) next.add(line); return next; }), []);
   const addWatch = useCallback((text: string): string | null => {
@@ -180,16 +192,17 @@ export function App() {
       setNotice(`Saved ${fileName} (${(blob.size / 1048576).toFixed(2)} MiB, from ${(plainSize / 1048576).toFixed(2)} MiB${packed.pooled ? ', node-pool format' : ': ' + packed.reason}). ${SHARE_NOTICE}`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not compress this recording.'); }
   }
+  const toggleTheme = () => { const next = !dark; setDark(next); try { localStorage.setItem(THEME_KEY, next ? 'dark' : 'light'); } catch { /* not remembered: fine */ } };
   const toggleSimple = () => { const next = !simple; setSimple(next); try { localStorage.setItem(DETAIL_KEY, next ? 'simple' : 'full'); } catch { /* not remembered: fine */ } };
   const stale = trace && ranSource !== null && ranSource !== draft.source;
   // The recording did not come from the editor (a file, or an example opened while the editor held the reader's code).
   const differs = !embedded && trace && ranSource === null && draft.source !== trace.source;
   const copyToEditor = () => {
     if (!trace) return;
-    setDraft((d) => ({ ...d, source: trace.source, language: isCppTrace(trace) ? 'cpp' : 'python', edited: false }));
+    setDraft((d) => ({ ...d, source: trace.source, language: nullWordOf(trace) === 'null' ? 'cpp' : 'python', edited: false }));
     setRanSource(trace.source);
   };
-  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell">
+  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'} data-loaded={trace ? '' : undefined}><div className="app-shell">
     <header>
       <div>
         <p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p>
@@ -201,7 +214,7 @@ export function App() {
       <div className="header-buttons">
         <button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">
           Simple view</button>
-        <button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button>
+        <button onClick={toggleTheme}>{dark ? 'Light mode' : 'Dark mode'}</button>
       </div>
     </header>
     {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined}
@@ -221,18 +234,22 @@ export function App() {
     {busy && <p role="status">Reading trace...</p>}
     {error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
     <div id="replay">{trace ? <>
-      <div className="recording-name">{name}{!embedded && <> <button className="export" onClick={() => void exportSession()}>Export session (.html)</button>
-        {gzipSupported() && <> <button className="export" onClick={() => void saveGz()}>Save recording (.json.gz)</button> <button className="export"
-          onClick={() => void saveCompact()}>Save compact (.json.gz)</button></>}</>}</div>
       {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
-      {!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}
-      {runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}
-      {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
-      {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"
-        className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
-      {notice && <p role="status" data-testid="export-notice">{notice}</p>}
+      {/* The recording's name and Save or share lead the replay's status bar; the notes about it follow, when there are any. */}
       <Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint}
-        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/>
+        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch} title={
+        <span className="recording-name"><span className="recording-file">{name}</span>{!embedded && <ExportMenu note={SHARE_NOTICE} actions={[
+          { label: 'Export session (.html)', what: 'One file that replays offline in any browser, nothing to install.', run: () => void exportSession() },
+          ...(gzipSupported() ? [
+            { label: 'Save recording (.json.gz)', what: 'The recording itself, compressed. Open it here again with Open trace JSON.', run: () => void saveGz() },
+            { label: 'Save compact (.json.gz)', what: 'A smaller file in the experimental node-pool format.', run: () => void saveCompact() },
+          ] : [])]}/>}
+          {runStats && <span className="hint load-stats" data-testid="load-stats">{runStats}.</span>}</span>} notes={(stale || differs || notice) ? <>
+        {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
+        {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"
+          className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
+        {notice && <p role="status" data-testid="export-notice">{notice}</p>}
+      </> : undefined}/>
     </> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2>
       <p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
       <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>

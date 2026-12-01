@@ -35,19 +35,19 @@ test('play, pause, speed changes, final event and replay use one timer', async (
   await page.clock.install();
   await page.getByRole('button', {name:'Explore alias example'}).click();
   await page.getByRole('button', {name:'Play',exact:true}).click();
-  await page.clock.runFor(500); await expect(page.getByText('Event 2 of 5',{exact:true})).toBeVisible();
+  await page.clock.runFor(500); await expect(page.getByText('Step 2 of 5',{exact:true})).toBeVisible();
   await page.getByRole('button', {name:'Pause',exact:true}).click();
-  await page.clock.runFor(3000); await expect(page.getByText('Event 2 of 5',{exact:true})).toBeVisible();
+  await page.clock.runFor(3000); await expect(page.getByText('Step 2 of 5',{exact:true})).toBeVisible();
   await page.getByLabel('Playback speed').selectOption('8');
   await page.getByRole('button', {name:'Play',exact:true}).click();
-  await page.clock.runFor(125); await expect(page.getByText('Event 3 of 5',{exact:true})).toBeVisible();
+  await page.clock.runFor(125); await expect(page.getByText('Step 3 of 5',{exact:true})).toBeVisible();
   await page.getByLabel('Playback speed').selectOption('1');
-  await page.clock.runFor(900); await expect(page.getByText('Event 3 of 5',{exact:true})).toBeVisible();
-  await page.clock.runFor(100); await expect(page.getByText('Event 4 of 5',{exact:true})).toBeVisible();
-  await page.clock.runFor(1000); await expect(page.getByText('Event 5 of 5',{exact:true})).toBeVisible();
+  await page.clock.runFor(900); await expect(page.getByText('Step 3 of 5',{exact:true})).toBeVisible();
+  await page.clock.runFor(100); await expect(page.getByText('Step 4 of 5',{exact:true})).toBeVisible();
+  await page.clock.runFor(1000); await expect(page.getByText('Step 5 of 5',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Replay',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Replay',exact:true}).click();
-  await expect(page.getByText('Event 1 of 5',{exact:true})).toBeVisible();
+  await expect(page.getByText('Step 1 of 5',{exact:true})).toBeVisible();
 });
 test('empty, single snapshot, malformed and partial files', async ({ page }) => {
   const trace = JSON.parse(readFileSync(fixture('05_alias'),'utf8'));
@@ -55,7 +55,7 @@ test('empty, single snapshot, malformed and partial files', async ({ page }) => 
   await expect(page.locator('.event-status')).toContainText('No snapshots');
   await expect(page.getByRole('button',{name:'Play',exact:true})).toBeDisabled();
   trace.events = JSON.parse(readFileSync(fixture('05_alias'),'utf8')).events.slice(0,1); await upload(page,trace);
-  await expect(page.getByText('Event 1 of 1',{exact:true})).toBeVisible();
+  await expect(page.getByText('Step 1 of 1',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Play',exact:true})).toBeDisabled();
   delete trace.events[0].frames; await upload(page,trace);
   await expect(page.getByRole('alert')).toContainText('frames');
@@ -66,7 +66,7 @@ test('empty, single snapshot, malformed and partial files', async ({ page }) => 
 });
 test('recursion, cycle, omitted markers and markup remain safe', async ({ page }) => {
   await page.getByLabel('Example trace').selectOption('03_recursion');
-  await page.getByLabel('Event timeline').fill('9');
+  await page.getByLabel('Step timeline').fill('9');
   await page.getByRole('tab', {name:'Call stack'}).click();
   expect(await page.locator('.frame').count()).toBeGreaterThan(1);
   await page.getByLabel('Example trace').selectOption('07_cycle');
@@ -102,16 +102,16 @@ test('all run statuses are labeled, and trace replacement stops playback', async
   await page.getByRole('button',{name:'Play',exact:true}).click();
   await page.locator('input[type=file]').setInputFiles(fixture('03_recursion'));
   await page.clock.runFor(3000);
-  await expect(page.locator('.event-status')).toContainText('step 0');
+  await expect(page.getByText(/^Step 1 of \d+$/)).toBeVisible();          // back at the first step, not playing on
 });
 test('large bounded recording loads and seeks in the browser', async ({ page, browserName }) => {
   const t = JSON.parse(readFileSync(fixture('05_alias'),'utf8'));
   const e = t.events.at(-1); t.events=Array.from({length:10000},(_,step)=>({...e,step})); t.limits.events=10000;
   const start=Date.now(); await upload(page,t);
-  await expect(page.getByText('Event 1 of 10000',{exact:true})).toBeVisible();
+  await expect(page.getByText('Step 1 of 10000',{exact:true})).toBeVisible();
   const loadMs=Date.now()-start, seekStart=Date.now();
   await page.getByRole('button',{name:'Last',exact:true}).click();
-  await expect(page.getByText('Event 10000 of 10000',{exact:true})).toBeVisible();
+  await expect(page.getByText('Step 10000 of 10000',{exact:true})).toBeVisible();
   console.log(JSON.stringify({browserName,events:10000,bytes:Buffer.byteLength(JSON.stringify(t)),loadAndRenderMs:loadMs,lastSeekAndAssertMs:Date.now()-seekStart}));
 });
 test('error and before-line visual states', async ({ page }) => {
