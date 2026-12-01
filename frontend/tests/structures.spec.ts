@@ -24,7 +24,12 @@ test('linked list builds up and ends in None, with variable tags and arrows', as
 
 test('empty list, then a single node with an alias', async ({ page }) => {
   await load(page, '13_empty_and_single');
-  await expect(page.getByTestId('structures-empty')).toContainText('No linked-list nodes or arrays');
+  // With the frames column drawn there is no "nothing here" line above it; with the column hidden the panel says so.
+  await expect(page.getByTestId('frames')).toBeVisible();
+  await expect(page.getByTestId('structures-empty')).toHaveCount(0);
+  await page.getByTestId('toggle-vars').click();
+  await expect(page.getByTestId('structures-empty')).toContainText('No objects to draw');
+  await page.getByTestId('toggle-vars').click();
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(page.locator('[data-testid^=box-]')).toHaveCount(1);
   await expect(page.locator('svg path.arrow')).toHaveCount(0);

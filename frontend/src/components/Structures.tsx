@@ -214,7 +214,8 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
           onClick={() => setShowVars(!showVars)}>Variables</button>
         <button type="button" onClick={fit}>Fit all</button><button type="button" onClick={() => setZ(1)}>100%</button></div></div>
     <ul className="sr-only" data-testid="lane-summaries">{summaries.map((s, i) => <li key={i}>{s}</li>)}</ul>
-    {!scene.lanes.length && !scene.cards.length && !adjGroups.length && <p className="empty" data-testid="structures-empty">No linked-list nodes or arrays at this snapshot.
+    {/* Only when the panel would otherwise be blank: with the frames column drawn, the frames already say what there is. */}
+    {!scene.lanes.length && !scene.cards.length && !adjGroups.length && !withVars && <p className="empty" data-testid="structures-empty">No objects to draw at this step.
       {scene.nulls.length > 0 && ` ${nullWord}: ${scene.nulls.join(', ')}.`}</p>}
     {(scene.lanes.length > 0 || scene.cards.length > 0 || adjGroups.length > 0 || withVars) && <div className="structure-scroll" ref={box} tabIndex={0} role="group"
       aria-label="Structure diagram. Drag, use arrow keys or the pan buttons to move; zoom with the buttons"

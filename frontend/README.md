@@ -15,9 +15,9 @@ These sit on top of M4 below; the trace format is unchanged and everything is re
 - **Step over / back over / step out** next to Next and Previous (`stepping.ts`), and **timeline marks** for calls, returns and exceptions under the slider (`timelinemarks.ts`).
 - **Simple view** (top-right button) hides IDs, frame line numbers and side notes, and names objects by their variables in "What this step did". The Keyboard shortcuts button stays visible in it. The choice is stored in the browser.
 - **Predict tab.** Off by default. When started, each step asks one question about the next snapshot; answering shows right or wrong, then **Show the step** moves on (`predict.ts`, `Predict.tsx`). The score lasts for the whole recording, also when the details panel is closed, and resets when another recording loads. Nothing is stored or sent.
-- **Keyboard shortcuts.** → / ← step, Shift + → / ← step over / back over, Shift + ↑ step out, Home / End, Space play/pause, **?** shows the list (`shortcuts.ts`). Keys are ignored while typing, on the slider and while panning the diagram or source.
+- **Keyboard shortcuts.** → / ← step, Shift + → / ← step over / back over, Shift + ↑ step out, Home / End, Space play/pause, **?** shows the list (`shortcuts.ts`). Keys are ignored while typing and on the slider. The diagram and the source scroll with the arrow keys when reached with Tab; after a click on them the keys keep stepping.
 - **ⓘ notes** (`Info.tsx`) hold the longer explanations; click to open, Escape or a click elsewhere closes. Near the right edge of a phone they open leftwards so they stay on screen.
-- **Example cards** on the first screen open a recording instantly, no backend needed, and put its code in the editor.
+- **Example cards** on the first screen open a recording instantly, no backend needed, and put its code in the editor. The example menu does the same. Code you typed is never replaced: a note offers to copy the recording's program into the editor instead.
 
 ## What is new in M4
 

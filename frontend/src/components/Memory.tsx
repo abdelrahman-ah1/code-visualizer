@@ -16,7 +16,7 @@ export const Heap = memo(function Heap({ event }: { event: TraceEvent }) {
   return <section className="panel"><h2>Heap <small>{Object.keys(event.heap).length} objects</small> <Info label="About the heap">References share a run-local ID.
     Cycles link back, never expand forever. Missing later does not prove deallocation. IDs are not memory addresses.</Info></h2>
     {!Object.keys(event.heap).length && <p className="empty">No reachable captured objects</p>}
-    {Object.entries(event.heap).map(([id, node]) => <article className="heap-node" id={`heap-${encodeURIComponent(id)}`} key={id}>
+    {Object.entries(event.heap).map(([id, node]) => <article className="heap-node" id={`heap-${encodeURIComponent(id)}`} key={id} tabIndex={-1}>
       <h3><span className="ref">{id}</span> <small>{node.type}{node.length !== undefined ? ` · length ${node.length}` : ''}{node.storage ? ` · ${node.storage}` : ''}
         {node.address ? ` · ${node.address}` : ''}</small></h3>
       {node.freed && <p className="warning" data-testid="freed-note">Freed: the program already released this memory. A pointer to it is dangling.</p>}

@@ -37,7 +37,7 @@ The design in four points (the full version, with the reasons and the alternativ
 - **Hover linking**: pointing at a variable row or an object highlights the object, the rows that refer to it, and the matching source lines.
 - **Stepping**: next/previous, **Step over** / **Back over** a call, **Step out** of the current function, breakpoints (click a line number), play with a speed choice, and a timeline with marks for calls, returns and exceptions.
 - **Keyboard shortcuts**: arrows to step, Shift + arrows to step over/out, Home/End, Space to play; press **?** for the list.
-- **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). **Full detail** brings them back; the choice is remembered.
+- **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). Press it again for full detail; the choice is remembered.
 - **Details tabs**: Heap, Call stack, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
 - **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
 
