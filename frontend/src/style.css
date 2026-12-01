@@ -47,7 +47,7 @@ button.primary { background:var(--accent); color:var(--bg); border-color:var(--a
 code,pre,dt,.scalar,.ref { font-family:'SFMono-Regular',Consolas,monospace; }
 code { white-space:pre; }
 .frame,.heap-node { background:var(--raised); padding:12px; border-radius:6px; margin:10px 0; scroll-margin-top:20px; }
-.heap-node:target { outline:2px solid var(--accent); }
+.heap-node:target, .heap-node:focus { outline:2px solid var(--accent); }
 dl { margin:0; }
 .binding { display:grid; grid-template-columns:minmax(55px,.8fr) minmax(0,1fr); gap:12px; padding:5px 0; border-top:1px solid var(--line); font-size:12px; }
 dt,dd { margin:0; overflow-wrap:anywhere; min-width:0; }
@@ -165,6 +165,9 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .replay-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:16px; align-items:stretch; }
 .col-left, .col-right { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; }
 .sticky-bar { background:var(--bg); padding-bottom:6px; border-bottom:1px solid var(--line); margin-bottom:10px; }
+/* The step controls stay on screen while the reader scrolls to the diagram or the details. Not on a phone: there the
+   wrapped controls would cover half the screen. */
+@media(min-width:601px) { .sticky-bar { position:sticky; top:0; z-index:20; } }
 .sticky-bar .controls { padding:8px 0; }
 .sticky-bar .event-status { margin-bottom:4px; padding:8px 14px; }
 .sticky-bar .note-row { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:6px; margin:0 0 4px; }
@@ -180,7 +183,7 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .tab.on { background:var(--accent); color:var(--bg); border-color:var(--accent); font-weight:650; }
 .tab .badge { margin-left:6px; background:#c43d4b; color:#fff; border-radius:999px; padding:0 7px; font-size:11px; }
 .tabs-panel [role=tabpanel] { flex:1 1 auto; min-height:0; overflow:auto; }
-.tabs-panel [role=tabpanel] > .panel { border:0; padding:4px; background:none; }
+.tabs-panel [role=tabpanel] .panel { border:0; padding:4px; background:none; }
 .edit-toggle { margin-left:auto; }
 @media(min-width:1100px) and (min-height:600px) {
   .replay-root { height:calc(100vh - 16px); display:flex; flex-direction:column; min-height:0; }
@@ -213,7 +216,6 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .card-box.freed { stroke:#d1495b; stroke-dasharray:4 3; }
 @media (min-width:1100px) and (min-height:600px) { .col-right .structures { display:flex; flex-direction:column; } .col-right .structures .structure-scroll { flex:1 1 auto; min-height:0; } }
 /* Compact details tabs: the diagram gets the space */
-.tabs-panel [role=tabpanel] .hint { display:none; }
 .tabs-panel [role=tabpanel] h2 { margin:0 0 4px; font-size:1rem; }
 
 /* Collapsed run panel (after a run): one compact toolbar row so the replay gets the screen */
@@ -329,6 +331,9 @@ main[data-detail=simple] .frame-line { display:none; }
 .predict-result.right { color:var(--accent); }
 .predict-result.wrong { color:var(--warn); }
 .predict-result button { min-height:32px; padding:4px 12px; }
+/* Toggle buttons (Simple view, Variables, Predict) show when they are on; their label stays the same. */
+button[aria-pressed=true]:not(.line-number) { background:var(--chosen); border-color:var(--accent); }
+.muted { color:var(--muted); }
 /* UI step 1: keyboard shortcuts. */
 .link-button { min-height:0; padding:0 2px; border:0; background:none; color:var(--accent); text-decoration:underline; font-size:inherit; cursor:pointer; }
 .shortcuts { border:1px solid var(--line); border-radius:8px; background:var(--raised); padding:10px 14px; margin:4px 0 8px; font-size:13px; }

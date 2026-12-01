@@ -28,9 +28,11 @@ test('simple view hides IDs and side notes, keeps the data, and is remembered', 
   await page.keyboard.press('Escape');
   await expect(page.locator('.node-main').first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('toggle-simple')).toHaveText('Full detail');
-  await page.getByTestId('toggle-simple').click();
+  // One label; the pressed state says whether it is on (a label that flipped to "Full detail" read as the current mode).
   await expect(page.getByTestId('toggle-simple')).toHaveText('Simple view');
+  await expect(page.getByTestId('toggle-simple')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('toggle-simple').click();
+  await expect(page.getByTestId('toggle-simple')).toHaveAttribute('aria-pressed', 'false');
 });
 test('simple view names objects by their variables in "What this step did"', async ({ page }) => {
   await page.getByLabel('Example trace').selectOption('05_alias');

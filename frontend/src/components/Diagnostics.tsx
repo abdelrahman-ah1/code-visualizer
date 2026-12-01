@@ -9,10 +9,12 @@ const sourceName: Record<string, string> = {
   compiler: 'Compiler', sanitizer: 'Memory check (whole run, at exit)', runtime: 'Run', scanner: 'Unsupported feature', tracer: 'Recorder', toolchain: 'Setup',
 };
 
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 export const Diagnostics = memo(function Diagnostics({ items }: { items: Diagnostic[] }) {
   if (!items.length) return null;
   return <section className="panel diagnostics" aria-label="Diagnostics" data-testid="diagnostics">
-    <h2>Findings <small>{items.filter((d) => d.severity === 'error').length} errors · {items.filter((d) => d.severity === 'warning').length} warnings</small></h2>
+    <h2>Findings <small>{count(items.filter((d) => d.severity === 'error').length, 'error')} · {count(items.filter((d) => d.severity === 'warning').length, 'warning')}</small></h2>
     <ul>{items.map((d, i) => <li key={i} className={`diag ${d.severity}`} data-kind={d.kind}>
       <b>{label[d.severity]}</b> <span className="diag-source">{sourceName[d.source] ?? d.source}</span>
       {d.line !== undefined && <span className="diag-line">{d.kind === 'memory-leak' ? 'allocated at line' : 'line'} {d.line}{d.column !== undefined ? `:${d.column}` : ''}</span>}

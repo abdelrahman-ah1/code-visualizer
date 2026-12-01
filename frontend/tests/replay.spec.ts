@@ -72,7 +72,7 @@ test('recursion, cycle, omitted markers and markup remain safe', async ({ page }
   await page.getByLabel('Example trace').selectOption('07_cycle');
   await page.getByRole('button',{name:'Last',exact:true}).click();
   await expect(page.locator('.heap-node a.ref')).toHaveCount(1);
-  await page.locator('.heap-node a.ref').click(); await expect(page.locator('.heap-node:target')).toBeVisible();
+  await page.locator('.heap-node a.ref').click(); await expect(page.locator('.heap-node:focus')).toBeVisible();
   const t = JSON.parse(readFileSync(fixture('05_alias'),'utf8'));
   t.source = '<img src=x onerror="window.pwned=1">'; t.events[0].truncated=['locals']; await upload(page,t);
   await expect(page.locator('.event-status')).toContainText('Snapshot omissions: locals');

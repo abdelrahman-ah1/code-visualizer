@@ -43,7 +43,7 @@ b.append(2)
    show a single list with an arrow into it from `a` and another from `b`.
 3. Press **Previous**. "What this step did" says `b now refers to list o1`: line 2 copied the reference, not the list.
 4. Press **Simple view** (top right). The same change now reads `b now refers to the same list as a`, without IDs.
-   Press **Full detail** to go back.
+   Press **Simple view** again to go back.
 
 The idea: assignment shares an object, so a change made through one name shows through the other.
 
