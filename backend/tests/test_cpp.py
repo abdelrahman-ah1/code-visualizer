@@ -183,6 +183,37 @@ class Supported(unittest.TestCase):
         self.assertEqual(loc["name"]["value"], "Ada")
         self.assertEqual([i["value"] for i in ev["heap"][loc["v"]["id"]]["items"]], [1, 2, 3, 4])
 
+    def test_library_internals_are_closed_boxes_user_structs_stay_open(self):
+        """FILE's internals belong to the C library: one closed box, whatever debug packages are installed (with
+        libc6-dbg, which Ubuntu 24.04 installs with gdb, it used to open into a dozen internal structs). The user's own
+        underscore-named struct, a public library struct and an incomplete type are each drawn as worked out below."""
+        src = (
+            "#include <cstdio>\n#include <ctime>\n"
+            "typedef struct _Node { int v; struct _Node* next; } Node;\n"
+            "struct Opaque;\n"
+            "int main() {\n"
+            "    Node* n = new Node{1, nullptr};\n"
+            "    FILE* f = fopen(\"x.txt\", \"w\");\n"
+            "    struct tm* t = new tm{};\n"
+            "    Opaque* o = (Opaque*)n;\n"
+            "    fclose(f);\n"                       # line 10: everything above is set
+            "    delete t;\n    delete n;\n"
+            "    return o ? 0 : 1;\n"
+            "}\n")
+        r = cpp_trace.capture_cpp(src, "", 5.0, 300)
+        self.assertEqual(r["status"], "ok")
+        ev = next(e for e in r["events"] if e["line"] == 10)
+        loc, heap = ev["frames"][-1]["locals"], ev["heap"]
+        node = lambda name: heap[loc[name]["id"]]
+        self.assertEqual(set(node("n")["fields"]), {"v", "next"})       # the user's _Node: open
+        self.assertFalse(node("n").get("opaque"))
+        self.assertTrue(node("f").get("opaque"))                          # _IO_FILE behind FILE: closed, no fields
+        self.assertNotIn("fields", node("f"))
+        self.assertIn("tm_year", node("t")["fields"])                     # struct tm is public: open
+        self.assertTrue(node("o").get("opaque"))                          # declared, never defined: closed, not "empty"
+        types = {h["type"] for e in r["events"] for h in e["heap"].values()}
+        self.assertFalse({"_IO_wide_data", "_IO_codecvt", "_IO_jump_t", "__gconv_step_data"} & types, types)
+
     def test_c_strings_stop_at_their_terminator(self):
         # gdb's string(length=N) reads N bytes through NULs: neighbours must not leak into each value.
         r = run("c_strings")

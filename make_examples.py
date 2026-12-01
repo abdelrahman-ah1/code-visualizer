@@ -35,11 +35,22 @@ def python_examples():
     return sorted(found)
 
 
+TIMINGS = ("compile_ms", "trace_ms")   # differ on every run; a recording that changed only in these is left alone
+
+
 def save(name, result):
+    path = OUT / (name + ".trace.json")
+    summary = f"{name}.trace.json: {result['status']}, {len(result['events'])} events"
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = None
+    if old is not None and {k: v for k, v in old.items() if k not in TIMINGS} == {k: v for k, v in result.items() if k not in TIMINGS}:
+        print(summary + " (unchanged)")
+        return
     # indent=1 keeps the files diffable but small; ASCII only, and no NaN (the viewer's JSON parser refuses it).
-    (OUT / (name + ".trace.json")).write_text(json.dumps(result, indent=1, ensure_ascii=True, allow_nan=False) + "\n",
-                                              encoding="utf-8")
-    print(f"{name}.trace.json: {result['status']}, {len(result['events'])} events")
+    path.write_text(json.dumps(result, indent=1, ensure_ascii=True, allow_nan=False) + "\n", encoding="utf-8")
+    print(summary)
 
 
 def main():

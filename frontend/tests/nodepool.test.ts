@@ -40,7 +40,15 @@ describe('node-pool/1 round trips', () => {
   });
 });
 describe('node-pool/1 resource bounds', () => {
-  const big = (n: number) => grow(JSON.parse(rawEx('cpp_10_writes_a_file.trace.json')), n);   // its last event repeated up to n events
+  // A recording with heavy events: an example whose last event also holds one 700-cell array (about 28 KB per event, what
+  // the C++ file example weighed while FILE's library internals were drawn open). The bundled examples are all small now.
+  const heavy = () => {
+    const t = JSON.parse(rawEx('cpp_10_writes_a_file.trace.json')), last = t.events.at(-1);
+    const items = Array.from({ length: 700 }, (_, i) => ({ kind: 'scalar', type: 'int', value: i }));
+    last.heap = { ...last.heap, cells: { type: 'array', element_type: 'int', length: items.length, items } };
+    return t;
+  };
+  const big = (n: number) => grow(heavy(), n);   // the heavy last event repeated up to n events
   it('stops an expansion bomb (small file, one big node linked from many events) fast, at the default limit', () => {
     const t = base(); const node = { type: 'array', element_type: 'int', length: 20000, items: Array.from({ length: 20000 }, (_, i) => ({ kind: 'scalar', type: 'int', value: i })) };
     t.node_pool = [node];
