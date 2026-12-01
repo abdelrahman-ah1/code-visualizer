@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Trace } from '../types';
 import { usePlayback } from '../usePlayback';
 import { eventMeaning, limitText, outputAt, statusMeaning } from '../replay';
@@ -7,7 +7,7 @@ import { Source } from './Source';
 import { CallStack, Heap } from './Memory';
 import { Structures } from './Structures';
 import { sceneCache } from '../structures';
-import { ValueView } from './ValueView';
+import { ValueContext, ValueView } from './ValueView';
 import { Watch } from './Watch';
 import { Diagnostics } from './Diagnostics';
 import { WhatChanged } from './WhatChanged';
@@ -15,7 +15,7 @@ import { Predict, initialPredict } from './Predict';
 import type { PredictState } from './Predict';
 import { Info } from './Info';
 import { describeStep } from '../changes';
-import { SHORTCUTS, shortcutFor } from '../shortcuts';
+import { SHORTCUTS, shortcutFor, trackFocusSource } from '../shortcuts';
 import { stepBackOver, stepOut, stepOver } from '../stepping';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
 type TabId = 'heap' | 'stack' | 'watch' | 'predict' | 'findings';
@@ -52,6 +52,18 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   // Findings opens by itself when the recording has problems; otherwise Heap is open by default.
   const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
   const nullWord = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None';
+  // A reference link anywhere (Call stack, a return value, the Heap itself) opens the Heap tab and moves focus to the
+  // object. Only one tab is mounted at a time, so a plain #heap-o3 link from another tab had nothing to go to.
+  const [reveal, setReveal] = useState<string | null>(null);
+  const revealHeap = useCallback((id: string) => { setTab('heap'); setReveal(id); }, []);
+  const values = useMemo(() => ({ nullWord, onRef: revealHeap }), [nullWord, revealHeap]);
+  useEffect(() => {
+    if (!reveal || shown !== 'heap') return;
+    const el = document.getElementById(`heap-${encodeURIComponent(reveal)}`);
+    el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center' });
+    setReveal(null);
+  }, [reveal, shown]);
+  useEffect(() => trackFocusSource(window), []);
   const prevEvent = p.index > 0 ? trace.events[p.index - 1] : undefined;
   const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines, simple) : null), [prevEvent, event, nullWord, lines, simple]);
   // UI step 1: keyboard shortcuts. Re-bound on each render, so the handler always sees the current step.
@@ -77,7 +89,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.removeEventListener('keydown', onKey);
   });
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
-  return <><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
+  return <ValueContext.Provider value={values}><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
     {found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}
     <b>Recorded run: {trace.status}</b>
     <span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}
@@ -120,7 +132,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
           <div className="tabs" role="tablist" aria-label="Details panels">
             {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id} aria-controls="tabpanel"
               className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => setTab(shown === t.id ? 'closed' : t.id)}>{t.label}
-              {t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} errors`}>{found}</span>}</button>)}
+              {t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} ${found === 1 ? 'error' : 'errors'}`}>{found}</span>}</button>)}
           </div>
           {shown === 'closed' ? <p className="hint">Panel closed. Pick a tab to open it. Click the open tab again to close it.</p>
             : <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}>
@@ -136,5 +148,5 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
       </div>
     </div>
     </div>
-    </>;
+    </ValueContext.Provider>;
 }

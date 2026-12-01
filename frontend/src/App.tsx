@@ -27,14 +27,21 @@ const STARTERS: Record<Language, string> = {
   python: 'a = [1]\nb = a\nb.append(2)\nprint(a)\n',
   cpp: '#include <iostream>\n\nint main() {\n    int* p = new int(5);\n    int* q = p;\n    *q = 7;\n    std::cout << *p << "\\n";\n    delete p;\n    return 0;\n}\n',
 };
-interface Draft { source: string; stdin: string; language: Language }
+// `edited`: the reader changed the code since an example last filled the editor. Opening an example replaces the
+// editor's code only when it is not edited, so the reader's own program is never lost.
+interface Draft { source: string; stdin: string; language: Language; edited: boolean }
 function readDraft(): Draft {
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
-    if (d && typeof d.source === 'string' && typeof d.stdin === 'string') return { source: d.source, stdin: d.stdin, language: d.language === 'cpp' ? 'cpp' : 'python' };
+    if (d && typeof d.source === 'string' && typeof d.stdin === 'string') {
+      const language: Language = d.language === 'cpp' ? 'cpp' : 'python';
+      // Drafts saved before `edited` existed count as edited unless they are the starter program.
+      return { source: d.source, stdin: d.stdin, language, edited: typeof d.edited === 'boolean' ? d.edited : d.source !== STARTERS[language] };
+    }
   } catch { /* unreadable draft: start fresh */ }
-  return { source: STARTERS.python, stdin: '', language: 'python' };
+  return { source: STARTERS.python, stdin: '', language: 'python', edited: false };
 }
+const isCppTrace = (t: Trace) => /g\+\+|gcc|clang|c\+\+/i.test(t.runtime.implementation);
 
 function initial(): { trace: Trace | null; error: string } {
   if (!embedded) return { trace: null, error: '' };
@@ -58,9 +65,9 @@ export function App() {
   }, [draft]);
 
   function begin() { const id = ++revision.current; setBusy(true); setError(''); return id; }
-  // Parses and validates (parseTrace) before anything is shown, then swaps the recording in.
-  function accept(raw: string, label: string, id: number, fromRun = false) {
-    if (id !== revision.current) return;
+  // Parses and validates (parseTrace) before anything is shown, then swaps the recording in. True when it was shown.
+  function accept(raw: string, label: string, id: number, fromRun = false): boolean {
+    if (id !== revision.current) return false;
     try {
       const t0 = performance.now(), next = parseTrace(raw), ms = performance.now() - t0;
       // A pooled recording is not kept as text (the parsed trace is enough): the plain 1.0 text is rebuilt when someone saves.
@@ -73,8 +80,9 @@ export function App() {
       }
       setRunStats(`${next.events.length.toLocaleString()} events validated in ${Math.max(1, Math.round(ms))} ms`);
       if (!fromRun) setBreakpoints(new Set()); // a different program: old line numbers mean nothing
+      return true;
     }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not read trace'); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not read trace'); return false; }
     finally { setBusy(false); }
   }
   async function upload(e: ChangeEvent<HTMLInputElement>) {
@@ -93,7 +101,8 @@ export function App() {
     }
     catch { if (id === revision.current) { setError('Could not read this file.'); setBusy(false); } }
   }
-  // `intoEditor`: also put the example's program in the editor, so it can be changed and run again (the example cards).
+  // `intoEditor`: also put the example's program in the editor, so it can be changed and run again. Skipped while the
+  // editor holds the reader's own edited code; the note above the replay then offers to copy the program over.
   async function example(file: string, intoEditor = false) {
     if (!file) return;
     const id = begin();
@@ -101,11 +110,11 @@ export function App() {
       const response = await fetch(`${import.meta.env.BASE_URL}examples/${file}.trace.json`);
       if (!response.ok) throw new Error('Missing example');
       const text = await response.text();
-      accept(text, `${file}.trace.json`, id);
-      if (intoEditor && id === revision.current) {
+      const shown = accept(text, `${file}.trace.json`, id);
+      if (shown && intoEditor && !draft.edited) {
         try {
           const source = String(JSON.parse(text).source ?? '');
-          if (source) setDraft((d) => ({ ...d, source, language: file.startsWith('cpp_') ? 'cpp' : 'python' }));
+          if (source) { setDraft((d) => ({ ...d, source, language: file.startsWith('cpp_') ? 'cpp' : 'python', edited: false })); setRanSource(source); }
         } catch { /* the recording still opened */ }
       }
     } catch { if (id === revision.current) { setError('Could not load example. Use npm run dev or import a local JSON file.'); setBusy(false); } }
@@ -173,6 +182,13 @@ export function App() {
   }
   const toggleSimple = () => { const next = !simple; setSimple(next); try { localStorage.setItem(DETAIL_KEY, next ? 'simple' : 'full'); } catch { /* not remembered: fine */ } };
   const stale = trace && ranSource !== null && ranSource !== draft.source;
+  // The recording did not come from the editor (a file, or an example opened while the editor held the reader's code).
+  const differs = !embedded && trace && ranSource === null && draft.source !== trace.source;
+  const copyToEditor = () => {
+    if (!trace) return;
+    setDraft((d) => ({ ...d, source: trace.source, language: isCppTrace(trace) ? 'cpp' : 'python', edited: false }));
+    setRanSource(trace.source);
+  };
   return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell">
     <header>
       <div>
@@ -184,19 +200,19 @@ export function App() {
       </div>
       <div className="header-buttons">
         <button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">
-          {simple ? 'Full detail' : 'Simple view'}</button>
+          Simple view</button>
         <button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button>
       </div>
     </header>
     {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined}
       source={draft.source} stdin={draft.stdin}
-      onSource={(source) => setDraft((d) => ({ ...d, source }))} onStdin={(stdin) => setDraft((d) => ({ ...d, stdin }))}
+      onSource={(source) => setDraft((d) => ({ ...d, source, edited: true }))} onStdin={(stdin) => setDraft((d) => ({ ...d, stdin }))}
       language={draft.language}
       onLanguage={(language) => setDraft((d) => ({ ...d, language, source: d.source.trim() === '' || d.source === STARTERS[d.language] ? STARTERS[language] : d.source }))}
       onResult={runResult}/>}
     {!embedded && <section className="loader" aria-label="Load recording">
       <label className="file-label">Open trace JSON<input type="file" accept=".json,.gz,application/json,application/gzip" onChange={upload}/></label>
-      <label className="example-label">Or explore a fixture<select aria-label="Example trace" value="" onChange={(e) => void example(e.target.value)}>
+      <label className="example-label">Or explore a fixture<select aria-label="Example trace" value="" onChange={(e) => void example(e.target.value, true)}>
         <option value="">Choose example...</option>
         {EXAMPLES.map((file) => <option key={file} value={file}>{file.replaceAll('_', ' ')}</option>)}
       </select></label>
@@ -212,6 +228,8 @@ export function App() {
       {!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}
       {runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}
       {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
+      {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"
+        className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
       {notice && <p role="status" data-testid="export-notice">{notice}</p>}
       <Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint}
         watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/>

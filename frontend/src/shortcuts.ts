@@ -1,6 +1,6 @@
 // UI step 1: keyboard shortcuts for the replay. A pure mapping from a key event to an action, so it can be
 // unit tested; Replay.tsx attaches it to the window. Keys are ignored while the reader types in a field, uses
-// the timeline slider, or pans the diagram / source (those already use the arrow keys), and with Ctrl/Alt/Cmd.
+// the timeline slider, or has tabbed into the diagram / source to scroll them (those use the arrow keys), and with Ctrl/Alt/Cmd.
 export type ShortcutAction = 'next' | 'prev' | 'over' | 'backOver' | 'out' | 'first' | 'last' | 'play' | 'help' | 'closeHelp';
 
 export const SHORTCUTS: { keys: string; action: string }[] = [
@@ -13,12 +13,28 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
 ];
 
 interface KeyLike { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean; target: EventTarget | null }
-const OWN_KEYS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], .structure-scroll, .source';
+const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+// The diagram and the source scroll with the arrow keys, but only when the reader moved focus there with the keyboard.
+// After a click on them (or on a line number inside the source) the arrow keys keep stepping the replay.
+const PANNING = '.structure-scroll, .source';
+const POINTER_FOCUS = 'data-pointer-focus';
+
+// Marks a panning area that received focus from a click, so shortcutFor can tell it from one reached with Tab.
+// :focus-visible cannot be used for this: Chromium starts matching it at the first key press after a click.
+// Returns a cleanup function.
+export function trackFocusSource(win: Window): () => void {
+  let pointer = false;
+  const down = () => { pointer = true; }, key = () => { pointer = false; };
+  const focus = (e: FocusEvent) => { if (e.target instanceof Element && e.target.matches(PANNING)) e.target.toggleAttribute(POINTER_FOCUS, pointer); };
+  win.addEventListener('pointerdown', down, true); win.addEventListener('keydown', key, true); win.addEventListener('focusin', focus, true);
+  return () => { win.removeEventListener('pointerdown', down, true); win.removeEventListener('keydown', key, true); win.removeEventListener('focusin', focus, true); };
+}
 
 export function shortcutFor(e: KeyLike): ShortcutAction | null {
   if (e.ctrlKey || e.altKey || e.metaKey) return null;
   const el = typeof Element !== 'undefined' && e.target instanceof Element ? e.target : null;
-  if (el?.closest(OWN_KEYS)) return null;
+  if (el?.closest(TYPING)) return null;
+  if (el?.matches(PANNING) && !el.hasAttribute(POINTER_FOCUS)) return null;
   if (e.key === '?') return 'help';
   if (e.key === 'Escape') return 'closeHelp';
   // Space and Enter on a focused button already press that button.
