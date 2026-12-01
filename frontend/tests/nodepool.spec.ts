@@ -15,9 +15,10 @@ async function views(page: Page) {
   for (const pos of ['First', 'Next', 'Next', 'Next', 'Last']) {
     const b = page.getByRole('button', { name: pos, exact: true }); if (await b.isEnabled()) await b.click();   // First is disabled at event 1
     await page.waitForTimeout(250);
-    // The replay itself, without the recording's name, Save or share and notes, which differ in an exported file.
+    // The replay itself, without the recording's name, Save or share and notes, which differ in an exported file, and
+    // without the zoom level: the app shows a note (the editor holds another program) that leaves the diagram less room.
     out.push(norm(await page.locator('.replay-root').evaluate((r) => {
-      const skip = [...r.querySelectorAll<HTMLElement>('.recording-name, .recording-bar')]; skip.forEach((e) => { e.style.display = 'none'; });
+      const skip = [...r.querySelectorAll<HTMLElement>('.recording-name, .recording-bar, [data-testid="zoom-level"]')]; skip.forEach((e) => { e.style.display = 'none'; });
       const text = (r as HTMLElement).innerText; skip.forEach((e) => { e.style.display = ''; }); return text;
     })));
   }
