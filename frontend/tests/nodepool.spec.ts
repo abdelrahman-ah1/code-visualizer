@@ -15,8 +15,11 @@ async function views(page: Page) {
   for (const pos of ['First', 'Next', 'Next', 'Next', 'Last']) {
     const b = page.getByRole('button', { name: pos, exact: true }); if (await b.isEnabled()) await b.click();   // First is disabled at event 1
     await page.waitForTimeout(250);
-    // The replay itself, without its first row (the recording's name and Save or share, which differ in an exported file).
-    out.push(norm(await page.locator('.replay-root').evaluate((r) => [...r.children].filter((c) => !c.classList.contains('recording-bar')).map((c) => (c as HTMLElement).innerText).join('\n'))));
+    // The replay itself, without the recording's name, Save or share and notes, which differ in an exported file.
+    out.push(norm(await page.locator('.replay-root').evaluate((r) => {
+      const skip = [...r.querySelectorAll<HTMLElement>('.recording-name, .recording-bar')]; skip.forEach((e) => { e.style.display = 'none'; });
+      const text = (r as HTMLElement).innerText; skip.forEach((e) => { e.style.display = ''; }); return text;
+    })));
   }
   return out;
 }

@@ -234,22 +234,22 @@ export function App() {
     {busy && <p role="status">Reading trace...</p>}
     {error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
     <div id="replay">{trace ? <>
-      {/* The recording's name, Save or share, and the notes about it sit inside the replay's one screen. */}
+      {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
+      {/* The recording's name and Save or share lead the replay's status bar; the notes about it follow, when there are any. */}
       <Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint}
-        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch} header={<>
-        <div className="recording-name"><span className="recording-file">{name}</span>{!embedded && <ExportMenu note={SHARE_NOTICE} actions={[
+        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch} title={
+        <span className="recording-name"><span className="recording-file">{name}</span>{!embedded && <ExportMenu note={SHARE_NOTICE} actions={[
           { label: 'Export session (.html)', what: 'One file that replays offline in any browser, nothing to install.', run: () => void exportSession() },
           ...(gzipSupported() ? [
             { label: 'Save recording (.json.gz)', what: 'The recording itself, compressed. Open it here again with Open trace JSON.', run: () => void saveGz() },
             { label: 'Save compact (.json.gz)', what: 'A smaller file in the experimental node-pool format.', run: () => void saveCompact() },
           ] : [])]}/>}
-          {runStats && <span className="hint load-stats" data-testid="load-stats">{runStats}.</span>}</div>
-        {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
+          {runStats && <span className="hint load-stats" data-testid="load-stats">{runStats}.</span>}</span>} notes={(stale || differs || notice) ? <>
         {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
         {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"
           className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
         {notice && <p role="status" data-testid="export-notice">{notice}</p>}
-      </>}/>
+      </> : undefined}/>
     </> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2>
       <p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
       <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>

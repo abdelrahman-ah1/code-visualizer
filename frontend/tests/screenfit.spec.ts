@@ -16,9 +16,9 @@ test('an example card folds the editor, compacts the title and scrolls the repla
   await expect(page.locator('.editor')).toHaveCount(0);
   await expect(page.locator('.subtitle')).toBeHidden();
   expect(Math.abs((await box(page, '.replay-root')).y)).toBeLessThan(2);
-  // The recording's name and Save or share are the replay's first row, so they are on screen with it.
-  await expect(page.locator('.replay-root .recording-bar')).toContainText('12_linked_list_insert');
-  for (const sel of ['.recording-bar', '.sticky-bar', '.source-panel', '.structures', '.tabs-row']) {
+  // The recording's name and Save or share lead the replay's status bar, so they are on screen with it.
+  await expect(page.locator('.replay-root .run-status')).toContainText('12_linked_list_insert');
+  for (const sel of ['.run-status', '.sticky-bar', '.source-panel', '.structures', '.tabs-row']) {
     const b = await box(page, sel); expect(b.y + b.height, sel).toBeLessThanOrEqual(901);
   }
 });
