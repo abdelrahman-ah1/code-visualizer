@@ -123,6 +123,11 @@ keeps no state between requests.
   kept for requests that never reached a tracer, and internal errors never send a traceback to the client.
 - **Cheap responses.** The trace is encoded once with `json.dumps` (FastAPI's default response path was measured at
   about 12 times slower on a 1,806-event trace) and gzip-compressed (about 2% of its size).
+- **Counting runs** (`POST /api/count`, for the growth estimate). The program runs once without recording: Python
+  under a small counter (`count_worker.py`, same isolation as the recorder, about 3 million line runs a second), C++
+  as a `--coverage` build run natively and read with the matching `gcov`. Only totals per line and per function come
+  back. This is the one feature that runs a program many times on purpose, once per input size, which the interface
+  says next to the button.
 
 ## 6. The viewer: `frontend/src`
 
@@ -170,6 +175,15 @@ All of these are pure functions of the recording (and the source text), with uni
 - `changes.ts`: "What this step did", the difference between the previous and the current snapshot in plain words.
 - `indexmarks.ts`: integer variables used to index an array, drawn under the cell they point at.
 - `watch.ts`: watches such as `head.next.value` are paths walked through saved frames and heap. Nothing is evaluated.
+- `calltree.ts`: the recursion tree. Calls are found from `call` events and stack depth (an activation also closes when
+  the stack gets shallower, for C++ one-line functions and exceptions); the layout is computed once for the whole run, so
+  a box never moves while stepping, and a call repeated with the same arguments is marked.
+- `cost.ts`: what one run cost: how many times each line ran (a `line` event counts once its line has run, so the line
+  about to run is not counted yet), and per function its calls, how many had different arguments, its deepest recursion
+  and the lines run inside it. It describes one input, not growth.
+- `growth.ts`: the growth estimate. It finds which number in the source is the input size, and fits the work measured at
+  several sizes (counting runs, section 5) to constant, log n, n, n log n, n², n³ and a measured exponential, judged on the
+  larger sizes in logarithms; a near tie, a narrow range of sizes and a poor fit are each reported as such.
 - `predict.ts`: "predict, then reveal" questions generated deterministically, so everyone sees the same question at the
   same step.
 
@@ -177,7 +191,8 @@ All of these are pure functions of the recording (and the source text), with uni
 
 `App.tsx` loads recordings and owns the editor draft, breakpoints and watches. `Replay.tsx` lays out one recording:
 `Source.tsx`, `Controls.tsx`, `WhatChanged.tsx`, the diagram `Structures.tsx` (with the call stack drawn inside it by
-`Frames.tsx`), and the tabs `Memory.tsx` (heap and call stack), `Watch.tsx`, `Predict.tsx` and `Diagnostics.tsx`.
+`Frames.tsx`), and the tabs `Memory.tsx` (heap and call stack), `CallTree.tsx`, `Cost.tsx` (with `Growth.tsx`), `Watch.tsx`,
+`Predict.tsx` and `Diagnostics.tsx`.
 
 ### 6.6 Exporting a session: `session.ts`, `session-template.ts`
 

@@ -1,0 +1,153 @@
+// The growth estimate: run a program at several input sizes (POST /api/count), then name the curve that fits how its
+// work grows. Pure functions only (finding the size in the source, the sizes to try, the fit); Growth.tsx runs them.
+//
+// Honest by construction: the result is an estimate from the sizes actually run, it says so, and when two curves fit
+// almost equally well it says it cannot tell them apart. "Work" is lines run (or calls), not seconds, so it does not
+// depend on how fast the machine is.
+
+// ---------------------------------------------------------------- the input size in the source
+export interface SizeLiteral {
+  start: number; end: number;   // character offsets of the number in the source
+  line: number;                 // 1-based
+  value: number;
+  context: string;              // the line, trimmed, for the menu
+  score: number;                // higher = more likely to be the input size
+}
+
+// Whole-number literals outside strings and comments, most likely input size first: an argument of a call on a
+// top-level line (Python: not indented; C++: inside main) such as the 8 in `answer = fib(8)`, then other call
+// arguments and top-level assignments (`n = 20`), then the rest.
+export function findSizeLiterals(source: string, language: 'python' | 'cpp'): SizeLiteral[] {
+  const out: SizeLiteral[] = [];
+  const mainAt = language === 'cpp' ? source.search(/\bint\s+main\s*\(/) : -1;
+  let i = 0, line = 1;
+  const isId = (c: string | undefined) => !!c && /[A-Za-z0-9_.]/.test(c);
+  while (i < source.length) {
+    const c = source[i], two = source.slice(i, i + 2), three = source.slice(i, i + 3);
+    if (c === '\n') { line++; i++; continue; }
+    if (language === 'python' && c === '#') { while (i < source.length && source[i] !== '\n') i++; continue; }
+    if (language === 'cpp' && two === '//') { while (i < source.length && source[i] !== '\n') i++; continue; }
+    if (language === 'cpp' && two === '/*') { const e = source.indexOf('*/', i + 2); const stop = e < 0 ? source.length : e + 2; line += (source.slice(i, stop).match(/\n/g) ?? []).length; i = stop; continue; }
+    if (language === 'python' && (three === '"""' || three === "'''")) { const e = source.indexOf(three, i + 3); const stop = e < 0 ? source.length : e + 3; line += (source.slice(i, stop).match(/\n/g) ?? []).length; i = stop; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < source.length && source[j] !== c && source[j] !== '\n') j += source[j] === '\\' ? 2 : 1;
+      i = j + 1; continue;
+    }
+    if (/[0-9]/.test(c) && !isId(source[i - 1])) {
+      let j = i;
+      while (j < source.length && /[0-9]/.test(source[j])) j++;
+      if (!isId(source[j]) && !/[eExXbBoO]/.test(source[j] ?? '')) {
+        const value = Number(source.slice(i, j));
+        if (value >= 1 && value <= 1_000_000) {
+          const lineStart = source.lastIndexOf('\n', i - 1) + 1, lineEnd = source.indexOf('\n', i), text = source.slice(lineStart, lineEnd < 0 ? undefined : lineEnd);
+          const before = source.slice(lineStart, i).replace(/\s+$/, ''), prev = before.at(-1);
+          const inCall = prev === '(' || prev === ',';
+          const top = language === 'python' ? !/^\s/.test(text) : mainAt >= 0 && i > mainAt;
+          const assigned = /^\s*(?:[A-Za-z_]\w*\s+)?[A-Za-z_]\w*\s*=\s*$/.test(before);
+          out.push({ start: i, end: j, line, value, context: text.trim(), score: (inCall ? 2 : assigned ? 1.5 : 0) + (top ? 2 : 0) });
+        }
+      }
+      i = j; continue;
+    }
+    i++;
+  }
+  return out.sort((a, b) => b.score - a.score || b.start - a.start);
+}
+
+export const withSize = (source: string, at: SizeLiteral, n: number) => source.slice(0, at.start) + String(n) + source.slice(at.end);
+
+// Sizes to try, smallest first. The runner stops early (a failure, a slow run, the time budget), so the list is long.
+export const SIZES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512,
+  640, 768, 1024, 1280, 1536, 2048, 2560, 3072, 4096, 5120, 6144, 8192, 10240, 12288, 16384, 24576, 32768, 49152, 65536];
+
+// ---------------------------------------------------------------- the fit
+export interface Point { n: number; work: number }
+export type ModelId = 'constant' | 'log n' | 'n' | 'n log n' | 'n²' | 'n³' | 'exponential';
+export interface Fit { model: ModelId; a: number; b: number; base?: number; error: number; predict: (n: number) => number }
+export interface Growth {
+  ranking: Fit[];               // best first
+  best: Fit;
+  close?: Fit;                  // a second curve that fits almost as well: the sizes run cannot tell them apart
+  doubling?: { from: number; to: number; ratio: number };   // the largest n -> 2n pair that was run
+  exponent?: number;            // measured slope of log(work) against log(n) over the sizes judged: "about n^1.5"
+  enough: boolean;              // at least 4 different sizes
+  narrow: boolean;              // the sizes span less than three doublings (largest < 8 x smallest): any verdict is shaky
+  poor: boolean;                // even the best curve is off by more than about 15%: no named curve fits, use the exponent
+}
+// A named curve that really is the shape fits counts from a real program to within a few percent; beyond this
+// distance (in logarithms, about 15%) none of them is the shape and the measured exponent is the honest answer.
+export const POOR_FIT = 0.15;
+
+const log2 = (n: number) => Math.log2(Math.max(1, n));
+const SHAPES: Record<Exclude<ModelId, 'exponential'>, (n: number) => number> = {
+  constant: () => 1, 'log n': log2, n: (n) => n, 'n log n': (n) => n * log2(n), 'n²': (n) => n * n, 'n³': (n) => n * n * n,
+};
+
+// Least squares for work = a + b * x (b must be positive: the work grows with this shape).
+function line(xs: number[], ys: number[]): { a: number; b: number } | null {
+  const m = xs.length, mx = xs.reduce((s, x) => s + x, 0) / m, my = ys.reduce((s, y) => s + y, 0) / m;
+  const sxx = xs.reduce((s, x) => s + (x - mx) ** 2, 0), sxy = xs.reduce((s, x, k) => s + (x - mx) * (ys[k] - my), 0);
+  if (sxx === 0) return null;
+  const b = sxy / sxx;
+  return b > 0 ? { a: my - b * mx, b } : null;
+}
+// Root-mean-square distance in logarithms: a curve is judged by how far off it is in proportion, so a miss of 10% counts
+// the same at every size, and a curve that predicts no work or less (possible with the offset a) is ruled out.
+const logError = (pts: Point[], f: (n: number) => number) =>
+  Math.sqrt(pts.reduce((s, p) => { const q = f(p.n); return s + (q > 0 ? (Math.log(q) - Math.log(Math.max(1, p.work))) ** 2 : 100); }, 0) / pts.length);
+
+export function fitGrowth(points: readonly Point[]): Growth {
+  const all = points.filter((p) => p.n >= 1 && p.work >= 0).sort((x, y) => x.n - y.n);
+  // Growth is about large inputs: with six sizes or more, the smallest third (where fixed start-up work dominates) is
+  // left out of the fit and the scoring.
+  const pts = all.length >= 6 ? all.slice(Math.floor(all.length / 3)) : all;
+  const fits: Fit[] = [];
+  const ys = pts.map((p) => p.work);
+  const mean = ys.reduce((s, y) => s + y, 0) / Math.max(1, ys.length);
+  fits.push({ model: 'constant', a: mean, b: 0, error: logError(pts, () => mean), predict: () => mean });
+  for (const model of ['log n', 'n', 'n log n', 'n²', 'n³'] as const) {
+    const shape = SHAPES[model], ab = line(pts.map((p) => shape(p.n)), ys);
+    if (!ab) continue;
+    const predict = (n: number) => ab.a + ab.b * shape(n);
+    fits.push({ model, ...ab, error: logError(pts, predict), predict });
+  }
+  // Exponential: the base from the slope of ln(work) against n over the larger half of the sizes, then a and b.
+  const upper = pts.filter((p) => p.work > 0).slice(Math.floor(pts.length / 2));
+  if (upper.length >= 2) {
+    const slope = line(upper.map((p) => p.n), upper.map((p) => Math.log(p.work)));
+    const base = slope ? Math.exp(slope.b) : 0;
+    if (base > 1.05 && Math.max(...pts.map((p) => p.n)) * Math.log(base) < 700) {
+      const ab = line(pts.map((p) => base ** p.n), ys);
+      if (ab) {
+        const predict = (n: number) => ab.a + ab.b * base ** n;
+        fits.push({ model: 'exponential', ...ab, base, error: logError(pts, predict), predict });
+      }
+    }
+  }
+  fits.sort((x, y) => x.error - y.error);
+  // Flat work is constant whatever a curve with a tiny slope claims.
+  if (ys.length && Math.max(...ys) <= Math.min(...ys) * 1.1) fits.sort((x, y) => Number(y.model === 'constant') - Number(x.model === 'constant'));
+  const [best, second] = fits;
+  const close = second && second.error <= Math.max(best.error * 1.5, best.error + 0.05) ? second : undefined;
+  let doubling: Growth['doubling'];
+  const byN = new Map(all.map((p) => [p.n, p.work]));
+  for (const p of all) { const w = byN.get(p.n * 2); if (w !== undefined && p.work > 0 && (!doubling || p.n > doubling.from)) doubling = { from: p.n, to: p.n * 2, ratio: w / p.work }; }
+  const positive = pts.filter((p) => p.work > 0 && p.n > 1);
+  const slope = positive.length >= 2 ? line(positive.map((p) => Math.log(p.n)), positive.map((p) => Math.log(p.work))) : null;
+  const ns = all.map((p) => p.n);
+  return { ranking: fits, best, close, doubling, exponent: slope?.b, enough: new Set(ns).size >= 4,
+    narrow: ns.length > 0 && Math.max(...ns) < 8 * Math.min(...ns), poor: best.error > POOR_FIT };
+}
+
+export function modelName(f: Fit): string {
+  switch (f.model) {
+    case 'constant': return 'constant';
+    case 'log n': return 'log n';
+    case 'n': return 'n (linear)';
+    case 'n log n': return 'n log n';
+    case 'n²': return 'n² (quadratic)';
+    case 'n³': return 'n³ (cubic)';
+    case 'exponential': return `exponential (about ${f.base!.toFixed(2)}ⁿ)`;
+  }
+}

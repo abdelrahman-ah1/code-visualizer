@@ -3,12 +3,13 @@ import { test, expect } from '@playwright/test';
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
 test('six example cards; one click opens the recording and puts its code in the editor', async ({ page }) => {
   await expect(page.locator('.example-card')).toHaveCount(6);
-  await page.getByRole('button', { name: 'Explore recursion example' }).click();
-  await expect(page.locator('.recording-name')).toContainText('03_recursion');
+  await page.locator('.welcome').screenshot({ path: `${process.env.SHOTS_DIR || 'test-results/screens'}/welcome-cards.png` });
+  await page.getByRole('button', { name: 'Explore recursion tree example' }).click();
+  await expect(page.locator('.recording-name')).toContainText('17_fibonacci_tree');
   await expect(page.locator('.frame-box')).toHaveCount(1);
   await expect(page.locator('.editor')).toHaveCount(0);                      // the editor folds away so the replay gets the screen
   await page.getByRole('button', { name: 'Edit code' }).click();
-  await expect(page.getByLabel('Python source code')).toHaveValue(/def factorial/);
+  await expect(page.getByLabel('Python source code')).toHaveValue(/def fib/);
   await expect(page.getByTestId('stale-note')).toHaveCount(0);            // the editor matches the recording
 });
 test('a C++ card switches the editor language to C++', async ({ page }) => {

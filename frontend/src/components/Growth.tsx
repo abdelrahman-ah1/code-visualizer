@@ -1,0 +1,131 @@
+// "How the work grows": run the recorded program again at several input sizes through the local backend's counting
+// mode (POST /api/count: no recording, just line runs and calls), then show the counts, a chart and the closest growth
+// curve (growth.ts). The verdict is an estimate from the sizes actually run, and says so.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Trace } from '../types';
+import { SIZES, findSizeLiterals, fitGrowth, modelName, withSize } from '../growth';
+import type { Fit } from '../growth';
+import { Info } from './Info';
+
+interface Run { n: number; status: string; lines: number | null; calls: number | null; ms: number; error?: string }
+type Metric = 'lines' | 'calls';
+const MAX_RUNS = 24, SLOW_RUN_MS = 2500, BUDGET_MS = 30000;
+const fmt = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v.toLocaleString());
+
+export function Growth({ trace }: { trace: Trace }) {
+  const language = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'cpp' : 'python';
+  const candidates = useMemo(() => findSizeLiterals(trace.source, language), [trace.source, language]);
+  const [pick, setPick] = useState(0), [runs, setRuns] = useState<Run[]>([]), [running, setRunning] = useState(false);
+  const [note, setNote] = useState(''), [metric, setMetric] = useState<Metric>('lines');
+  const [backend, setBackend] = useState<'checking' | 'online' | 'offline' | 'no-cpp'>('checking');
+  const stopped = useRef(false);
+  useEffect(() => { setPick(0); setRuns([]); setNote(''); stopped.current = true; }, [trace]);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/health').then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((h) => { if (live) setBackend(language === 'cpp' && !h?.cpp?.gcov ? 'no-cpp' : 'online'); })
+      .catch(() => { if (live) setBackend('offline'); });
+    return () => { live = false; };
+  }, [language]);
+
+  async function measure() {
+    const at = candidates[pick];
+    if (!at) return;
+    stopped.current = false; setRunning(true); setRuns([]); setNote('');
+    const started = performance.now(), done: Run[] = [];
+    try {
+      for (const n of SIZES) {
+        if (stopped.current) { setNote('Stopped.'); break; }
+        if (done.length >= MAX_RUNS) { setNote(`Stopped after ${MAX_RUNS} sizes.`); break; }
+        if (performance.now() - started > BUDGET_MS) { setNote('Stopped: the 30-second budget for one measurement is used up.'); break; }
+        let res: Response;
+        for (;;) {   // another run in progress (HTTP 429): wait a moment and try again
+          res = await fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ source: withSize(trace.source, at, n), language, timeout: 5 }) });
+          if (res.status !== 429) break;
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        if (!res.ok) { setNote(`The backend refused a run (HTTP ${res.status}).`); break; }
+        const r = await res.json();
+        const run: Run = { n, status: r.status, lines: r.lines, calls: r.calls, ms: r.ms ?? 0, error: r.error?.type };
+        done.push(run); setRuns([...done]);
+        if (r.status !== 'ok') {
+          setNote(r.status === 'timeout' ? `Stopped: n = ${n} took longer than 5 seconds.`
+            : r.status === 'limit' ? `Stopped: n = ${n} ran more than 20 million lines.`
+            : `Stopped: the program did not finish normally at n = ${n} (${r.error?.type ?? r.status}).`);
+          break;
+        }
+        if (run.ms > SLOW_RUN_MS) { setNote(`Stopped: n = ${n} took ${(run.ms / 1000).toFixed(1)} s, so bigger sizes would be slow.`); break; }
+      }
+    } catch {
+      setNote('The local backend could not be reached.');
+    } finally { setRunning(false); }
+  }
+
+  const ok = runs.filter((r) => r.status === 'ok' && r[metric] !== null);
+  const growth = useMemo(() => (ok.length ? fitGrowth(ok.map((r) => ({ n: r.n, work: r[metric] as number }))) : null), [runs, metric]); // eslint-disable-line react-hooks/exhaustive-deps
+  const word = metric === 'lines' ? 'lines run' : 'calls';
+
+  return <div className="growth" data-testid="growth">
+    <h3>How the work grows <Info label="About the growth estimate">Runs this program again with the chosen number replaced by 1, 2, 3, 4,
+      6, 8 and so on, counting the lines run and the calls at each size without recording steps (much faster, and not limited to
+      2,000 steps). It stops at the first failure, at a run longer than 2.5 s, after 24 sizes or 30 s. The curve that fits the
+      larger sizes best is an estimate from the sizes run, not a proof.</Info></h3>
+    {backend === 'offline' ? <p className="growth-msg" data-testid="growth-offline">Needs the local backend: start it and open this recording from the app.</p>
+      : backend === 'no-cpp' ? <p className="growth-msg" data-testid="growth-nocpp">Counting C++ needs g++ and gcov on the backend's PATH (gcov comes with g++).</p>
+      : !candidates.length ? <p className="growth-msg" data-testid="growth-nosize">No whole number in this program to vary. Put the input size in the code as a number, for example <code>fib(20)</code>.</p>
+      : <>
+        <div className="growth-controls">
+          <label className="example-label">Input size<select aria-label="Input size" value={pick} disabled={running} onChange={(e) => { setPick(Number(e.target.value)); setRuns([]); setNote(''); }}>
+            {candidates.slice(0, 12).map((c, k) => <option key={c.start} value={k}>{`line ${c.line}: ${c.value} in ${c.context.slice(0, 40)}`}</option>)}</select></label>
+          {running ? <button type="button" onClick={() => { stopped.current = true; }}>Stop</button>
+            : <button type="button" className="primary" data-testid="growth-run" disabled={backend !== 'online'} onClick={() => void measure()}>Measure growth</button>}
+          {ok.length > 0 && <div className="growth-metric" role="group" aria-label="Measure">
+            {(['lines', 'calls'] as const).map((m) => <button type="button" key={m} aria-pressed={metric === m} onClick={() => setMetric(m)}>{m === 'lines' ? 'Lines run' : 'Calls'}</button>)}</div>}
+        </div>
+        <p className="growth-warn">Runs this program again at each size, up to {MAX_RUNS} times{language === 'cpp' ? ', each compiled and run natively' : ''}. Use it only on programs that are safe to rerun.</p>
+        {running && <p className="growth-msg" role="status" data-testid="growth-progress">Running… {runs.length} size{runs.length === 1 ? '' : 's'} so far{runs.length ? `, last n = ${runs[runs.length - 1].n}` : ''}.</p>}
+        {note && <p className="growth-msg" data-testid="growth-note">{note}</p>}
+        {growth && !running && <Verdict growth={growth} word={word} sizes={ok.map((r) => r.n)}/>}
+        {growth && ok.length >= 2 && <Chart points={ok.map((r) => ({ n: r.n, work: r[metric] as number }))} fit={growth.enough && !growth.poor ? growth.best : null} word={word}/>}
+        {runs.length > 0 && <div className="growth-table-wrap"><table className="cost-table" data-testid="growth-table">
+          <thead><tr><th scope="col">n</th><th scope="col">Lines run</th><th scope="col">Calls</th><th scope="col">Time</th><th scope="col">Result</th></tr></thead>
+          <tbody>{runs.map((r) => <tr key={r.n}><th scope="row">{r.n}</th><td>{r.lines === null ? '' : r.lines.toLocaleString()}</td>
+            <td>{r.calls === null ? '' : r.calls.toLocaleString()}</td><td>{Math.round(r.ms)} ms</td><td>{r.status === 'ok' ? 'ok' : r.error ?? r.status}</td></tr>)}</tbody>
+        </table></div>}
+      </>}
+  </div>;
+}
+
+function Verdict({ growth, word, sizes }: { growth: NonNullable<ReturnType<typeof fitGrowth>>; word: string; sizes: number[] }) {
+  const span = `from ${sizes.length} sizes (n = ${Math.min(...sizes)} to ${Math.max(...sizes)})`;
+  if (!growth.enough) return <p className="growth-verdict" data-testid="growth-verdict">Not enough sizes ran to estimate a curve (at least 4 are needed).</p>;
+  const exp = growth.exponent !== undefined ? `about n^${growth.exponent.toFixed(2)}` : '';
+  return <div className="growth-verdict" data-testid="growth-verdict">
+    {growth.poor
+      ? <p><b>No simple curve fits well.</b> Measured over the larger sizes, the {word} grow {exp}.</p>
+      : <p>The {word} grow like <b>{modelName(growth.best)}</b>{growth.close ? <> (or {modelName(growth.close)}: the sizes run cannot tell them apart)</> : null}.</p>}
+    <p className="growth-detail">
+      {growth.best.model === 'exponential' && !growth.poor
+        ? `Each +1 to n multiplies the ${word} by about ×${growth.best.base!.toFixed(2)}. `
+        : growth.doubling ? `Doubling n from ${growth.doubling.from} to ${growth.doubling.to} multiplied the ${word} by ×${growth.doubling.ratio.toFixed(1)}. ` : ''}
+      Estimate {span}{growth.narrow ? '; the sizes are close together, so treat it as rough' : ''}.</p>
+  </div>;
+}
+
+function Chart({ points, fit, word }: { points: { n: number; work: number }[]; fit: Fit | null; word: string }) {
+  const W = 380, H = 180, L = 52, R = 12, T = 10, B = 28;
+  const maxN = Math.max(...points.map((p) => p.n)), minN = Math.min(...points.map((p) => p.n)), maxY = Math.max(1, ...points.map((p) => p.work));
+  const sx = (n: number) => L + (n / maxN) * (W - L - R), sy = (y: number) => H - B - (Math.min(y, maxY * 1.15) / maxY) * (H - B - T);
+  const curve = fit ? Array.from({ length: 81 }, (_, k) => minN + ((maxN - minN) * k) / 80)
+    .map((n, k) => `${k ? 'L' : 'M'} ${sx(n).toFixed(1)} ${sy(Math.max(0, fit.predict(n))).toFixed(1)}`).join(' ') : '';
+  return <svg className="growth-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${word} against n for ${points.length} sizes`} data-testid="growth-chart">
+    <line className="axis" x1={L} y1={H - B} x2={W - R} y2={H - B}/><line className="axis" x1={L} y1={T} x2={L} y2={H - B}/>
+    <text className="tick" x={L - 6} y={H - B + 4} textAnchor="end">0</text>
+    <text className="tick" x={L - 6} y={T + 8} textAnchor="end">{fmt(maxY)}</text>
+    <text className="tick" x={W - R} y={H - 8} textAnchor="end">n = {maxN}</text>
+    <text className="tick" x={L} y={H - 8}>{word}</text>
+    {fit && <path className="fit" d={curve}/>}
+    {points.map((p) => <circle key={p.n} cx={sx(p.n)} cy={sy(p.work)} r={3.5}><title>{`n = ${p.n}: ${p.work.toLocaleString()} ${word}`}</title></circle>)}
+  </svg>;
+}

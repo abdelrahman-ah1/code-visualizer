@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { findSizeLiterals, fitGrowth, modelName, withSize } from '../src/growth';
+
+describe('finding the input size in the source', () => {
+  it('Python: the argument of a top-level call comes first; strings and comments are skipped', () => {
+    const src = "def fib(n):\n    if n < 2:  # 2 is the base case\n        return n\n    return fib(n - 1) + fib(n - 2)\n\nlabel = 'size 99'\nanswer = fib(8)\nprint(answer)\n";
+    const found = findSizeLiterals(src, 'python');
+    expect(found[0]).toMatchObject({ value: 8, line: 7, context: 'answer = fib(8)' });
+    expect(found.map((f) => f.value)).not.toContain(99);           // inside a string
+    expect(found.filter((f) => f.value === 2).every((f) => f.line !== 2 || f.start < src.indexOf('#'))).toBe(true);
+    expect(withSize(src, found[0], 20)).toContain('answer = fib(20)');
+  });
+  it('Python: a top-level assignment beats a number inside a function', () => {
+    const src = 'n = 50\ntotal = 0\nfor i in range(n):\n    total += i * 3\n';
+    expect(findSizeLiterals(src, 'python')[0]).toMatchObject({ value: 50, line: 1 });
+  });
+  it('C++: an argument inside main comes first; floats, hex and comments are not sizes', () => {
+    const src = '#include <cstdio>\n// try 1000\nint work(int n) { return n * 2; }\nint main() {\n    double x = 2.5; int h = 0x10;\n    printf("%d", work(40));\n    /* 77 */\n    return 0;\n}\n';
+    const found = findSizeLiterals(src, 'cpp');
+    expect(found[0]).toMatchObject({ value: 40, line: 6 });
+    expect(found.map((f) => f.value)).not.toEqual(expect.arrayContaining([1000]));
+    expect(found.map((f) => f.value)).not.toContain(77);
+    expect(found.map((f) => f.value)).not.toContain(5);            // the 5 of 2.5
+  });
+});
+
+describe('fitting the growth curve (exact counts from known algorithms)', () => {
+  const sizes = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64];
+  const pts = (f: (n: number) => number, ns = sizes) => ns.map((n) => ({ n, work: f(n) }));
+  it('a single loop is linear', () => {
+    const g = fitGrowth(pts((n) => 2 * n + 3));
+    expect(g.best.model).toBe('n');
+    expect(g.doubling).toEqual({ from: 32, to: 64, ratio: 131 / 67 });
+  });
+  it('a nested loop is quadratic, and doubling n roughly quadruples the work', () => {
+    const g = fitGrowth(pts((n) => n * n + 2 * n + 1));
+    expect(g.best.model).toBe('n²');
+    expect(g.doubling!.ratio).toBeCloseTo(4, 0);
+  });
+  it('three nested loops are cubic', () => { expect(fitGrowth(pts((n) => n * n * n + n)).best.model).toBe('n³'); });
+  it('naive Fibonacci is exponential with base about 1.62, not 2', () => {
+    const calls = [1, 1]; for (let k = 2; k <= 24; k++) calls.push(calls[k - 1] + calls[k - 2] + 1);
+    const g = fitGrowth(pts((n) => calls[n], [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24]));
+    expect(g.best.model).toBe('exponential');
+    expect(g.best.base!).toBeCloseTo(1.618, 2);
+    expect(modelName(g.best)).toBe('exponential (about 1.62ⁿ)');
+  });
+  it('merge-sort-like work is n log n', () => {
+    expect(fitGrowth(pts((n) => n * Math.log2(n) * 3 + n, [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096])).best.model).toBe('n log n');
+  });
+  it('binary-search-like work is log n', () => {
+    expect(fitGrowth(pts((n) => 4 * Math.ceil(Math.log2(n + 1)) + 2, [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096, 16384, 65536])).best.model).toBe('log n');
+  });
+  it('the same work at every size is constant', () => { expect(fitGrowth(pts(() => 12)).best.model).toBe('constant'); });
+  it('sizes too close together are flagged: sizes 1 to 4 cannot settle n log n against its neighbours', () => {
+    expect(fitGrowth(pts((n) => n * Math.log2(n) + n, [1, 2, 3, 4])).narrow).toBe(true);
+    expect(fitGrowth(pts((n) => n, [1, 2, 4, 8])).narrow).toBe(false);
+  });
+  it('growth between two named curves fits none of them: reported with the measured exponent instead', () => {
+    for (const k of [1.5, 1.75]) {
+      const g = fitGrowth(pts((n) => n ** k));
+      expect(g.poor).toBe(true);
+      expect(g.exponent!).toBeCloseTo(k, 1);
+    }
+    for (const f of [(n: number) => 2 * n + 3, (n: number) => n * n + 1, (n: number) => n * Math.log2(n) + n]) expect(fitGrowth(pts(f)).poor).toBe(false);
+  });
+  it('fewer than four different sizes is not enough', () => {
+    expect(fitGrowth(pts((n) => n, [1, 2, 3])).enough).toBe(false);
+    expect(fitGrowth(pts((n) => n, [1, 2, 3, 4])).enough).toBe(true);
+  });
+});
