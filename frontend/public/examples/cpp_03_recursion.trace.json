@@ -2,7 +2,7 @@
  "schema_version": "codeviz.trace/1.0",
  "runtime": {
   "implementation": "g++ + gdb",
-  "version": "g++ 11.4.0, gdb 12.1"
+  "version": "g++ 13.3.0, gdb 15.1"
  },
  "source": "int fact(int n) {\n    if (n <= 1) return 1;\n    return n * fact(n - 1);\n}\nint main() {\n    int r = fact(4);\n    return r == 24 ? 0 : 1;\n}\n",
  "limits": {
@@ -20,7 +20,12 @@
      "depth": 0,
      "function": "main",
      "line": 6,
-     "locals": {}
+     "locals": {
+      "r": {
+       "kind": "opaque",
+       "type": "uninitialised int"
+      }
+     }
     }
    ],
    "heap": {},
@@ -41,7 +46,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -76,7 +81,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -111,7 +116,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -158,7 +163,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -205,7 +210,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -264,7 +269,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -323,7 +328,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -394,7 +399,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -470,7 +475,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -529,7 +534,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -593,7 +598,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -640,7 +645,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -692,7 +697,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -727,7 +732,7 @@
       "r": {
        "kind": "scalar",
        "type": "int",
-       "value": 0
+       "value": 32767
       }
      }
     },
@@ -807,8 +812,8 @@
   }
  ],
  "diagnostics": [],
- "compile_ms": 63.2,
- "trace_ms": 186.7,
+ "compile_ms": 63.1,
+ "trace_ms": 288.2,
  "status": "ok",
  "complete": true,
  "stdout": "",

@@ -1,5 +1,5 @@
-# Runs every check on each push and pull request: backend tests (including the C++ recorder and the
-# trace integrity check), type check, unit tests, and the browser tests (including the arrow layout check).
+# Runs every check on each push and pull request: backend tests (including the C++ recorder, its step check with
+# three g++ versions, and the trace integrity check), type check, unit tests, and the browser tests (including the arrow layout check).
 name: ci
 on: [push, pull_request]
 jobs:
@@ -12,9 +12,15 @@ jobs:
         with: { node-version: '22', cache: npm, cache-dependency-path: frontend/package-lock.json }
       # System Python 3.12, not setup-python: setup-python puts its own libpython on LD_LIBRARY_PATH, and Ubuntu's gdb
       # then runs its embedded Python against a mixed install: every C++ trace died with "No module named 'math'".
-      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv
+      # g++-11 and g++-14 next to Ubuntu's default g++ 13: the C++ step test runs with each (see CPP_LIMITS.md).
+      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv g++-11 g++-14
       - run: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt pytest
       - run: .venv/bin/python -m pytest -q test_trace.py backend/tests
+      # A C++ recording must contain the same steps whichever g++ compiled the program.
+      - run: |
+          for v in 11 14; do
+            echo "g++-$v"; CODEVIZ_GPP=/usr/bin/g++-$v .venv/bin/python -m pytest -q backend/tests/test_cpp_steps.py || exit 1
+          done
       - run: npm ci
         working-directory: frontend
       - run: npx tsc --noEmit

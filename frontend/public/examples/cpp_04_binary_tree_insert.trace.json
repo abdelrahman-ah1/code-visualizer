@@ -2,7 +2,7 @@
  "schema_version": "codeviz.trace/1.0",
  "runtime": {
   "implementation": "g++ + gdb",
-  "version": "g++ 11.4.0, gdb 12.1"
+  "version": "g++ 13.3.0, gdb 15.1"
  },
  "source": "struct T { int k; T* left; T* right; };\nT* insert(T* r, int k) {\n    if (!r) return new T{k, nullptr, nullptr};\n    if (k < r->k) r->left = insert(r->left, k); else r->right = insert(r->right, k);\n    return r;\n}\nint main() {\n    T* root = nullptr;\n    int keys[3] = {5, 2, 8};\n    for (int i = 0; i < 3; i++) root = insert(root, keys[i]);\n    return root->k;\n}\n",
  "limits": {
@@ -37,7 +37,12 @@
      "depth": 0,
      "function": "main",
      "line": 8,
-     "locals": {}
+     "locals": {
+      "root": {
+       "kind": "opaque",
+       "type": "uninitialised T *"
+      }
+     }
     }
    ],
    "heap": {},
@@ -94,7 +99,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -168,7 +173,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -242,7 +247,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -266,7 +271,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -340,7 +345,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -362,7 +367,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -434,7 +439,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -456,7 +461,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -545,7 +550,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -567,7 +572,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -656,7 +661,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -678,7 +683,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -702,7 +707,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -732,6 +737,123 @@
   },
   {
    "step": 10,
+   "event": "line",
+   "line": 4,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "main",
+     "line": 10,
+     "locals": {
+      "root": {
+       "kind": "ref",
+       "id": "o2"
+      },
+      "keys": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "i": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 1
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "insert",
+     "line": 4,
+     "locals": {
+      "r": {
+       "kind": "ref",
+       "id": "o2"
+      },
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o2": {
+     "type": "T",
+     "storage": "heap",
+     "address": "0x55555556b2b0",
+     "fields": {
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 5
+      },
+      "left": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      },
+      "right": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      }
+     }
+    },
+    "o1": {
+     "type": "array",
+     "storage": "stack",
+     "address": "0x7fffffffeadc",
+     "element_type": "int",
+     "length": 3,
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 5
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      }
+     ]
+    },
+    "o3": {
+     "type": "T",
+     "storage": "heap",
+     "address": "0x55555556b2d0",
+     "fields": {
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "left": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      },
+      "right": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      }
+     },
+     "orphan": true
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 11,
    "event": "line",
    "line": 5,
    "frames": [
@@ -776,7 +898,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -797,7 +919,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -821,7 +943,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -846,7 +968,7 @@
    "truncated": []
   },
   {
-   "step": 11,
+   "step": 12,
    "event": "return",
    "line": 6,
    "frames": [
@@ -891,7 +1013,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -912,7 +1034,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -936,7 +1058,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -965,7 +1087,7 @@
    }
   },
   {
-   "step": 12,
+   "step": 13,
    "event": "call",
    "line": 3,
    "frames": [
@@ -1010,7 +1132,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1031,7 +1153,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1055,7 +1177,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1080,7 +1202,7 @@
    "truncated": []
   },
   {
-   "step": 13,
+   "step": 14,
    "event": "line",
    "line": 4,
    "frames": [
@@ -1125,7 +1247,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1146,7 +1268,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1170,7 +1292,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1195,7 +1317,7 @@
    "truncated": []
   },
   {
-   "step": 14,
+   "step": 15,
    "event": "call",
    "line": 3,
    "frames": [
@@ -1257,7 +1379,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1278,7 +1400,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1302,7 +1424,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1327,7 +1449,7 @@
    "truncated": []
   },
   {
-   "step": 15,
+   "step": 16,
    "event": "return",
    "line": 6,
    "frames": [
@@ -1389,7 +1511,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1410,7 +1532,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1434,7 +1556,7 @@
     "o4": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aef0",
+     "address": "0x55555556b2f0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1456,7 +1578,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1485,7 +1607,145 @@
    }
   },
   {
-   "step": 16,
+   "step": 17,
+   "event": "line",
+   "line": 4,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "main",
+     "line": 10,
+     "locals": {
+      "root": {
+       "kind": "ref",
+       "id": "o2"
+      },
+      "keys": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "i": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "insert",
+     "line": 4,
+     "locals": {
+      "r": {
+       "kind": "ref",
+       "id": "o2"
+      },
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o2": {
+     "type": "T",
+     "storage": "heap",
+     "address": "0x55555556b2b0",
+     "fields": {
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 5
+      },
+      "left": {
+       "kind": "ref",
+       "id": "o3"
+      },
+      "right": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      }
+     }
+    },
+    "o1": {
+     "type": "array",
+     "storage": "stack",
+     "address": "0x7fffffffeadc",
+     "element_type": "int",
+     "length": 3,
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 5
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      }
+     ]
+    },
+    "o3": {
+     "type": "T",
+     "storage": "heap",
+     "address": "0x55555556b2d0",
+     "fields": {
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "left": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      },
+      "right": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      }
+     }
+    },
+    "o4": {
+     "type": "T",
+     "storage": "heap",
+     "address": "0x55555556b2f0",
+     "fields": {
+      "k": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      "left": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      },
+      "right": {
+       "kind": "scalar",
+       "type": "T *",
+       "value": null
+      }
+     },
+     "orphan": true
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 18,
    "event": "line",
    "line": 5,
    "frames": [
@@ -1530,7 +1790,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1550,7 +1810,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1574,7 +1834,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1596,7 +1856,7 @@
     "o4": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aef0",
+     "address": "0x55555556b2f0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1621,7 +1881,7 @@
    "truncated": []
   },
   {
-   "step": 17,
+   "step": 19,
    "event": "return",
    "line": 6,
    "frames": [
@@ -1666,7 +1926,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1686,7 +1946,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1710,7 +1970,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1732,7 +1992,7 @@
     "o4": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aef0",
+     "address": "0x55555556b2f0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1761,7 +2021,7 @@
    }
   },
   {
-   "step": 18,
+   "step": 20,
    "event": "line",
    "line": 11,
    "frames": [
@@ -1785,7 +2045,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1805,7 +2065,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1829,7 +2089,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1851,7 +2111,7 @@
     "o4": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aef0",
+     "address": "0x55555556b2f0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1876,7 +2136,7 @@
    "truncated": []
   },
   {
-   "step": 19,
+   "step": 21,
    "event": "return",
    "line": 12,
    "frames": [
@@ -1900,7 +2160,7 @@
     "o2": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aeb0",
+     "address": "0x55555556b2b0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1920,7 +2180,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeb2c",
+     "address": "0x7fffffffeadc",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1944,7 +2204,7 @@
     "o3": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aed0",
+     "address": "0x55555556b2d0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -1966,7 +2226,7 @@
     "o4": {
      "type": "T",
      "storage": "heap",
-     "address": "0x55555556aef0",
+     "address": "0x55555556b2f0",
      "fields": {
       "k": {
        "kind": "scalar",
@@ -2001,8 +2261,14 @@
    "source": "sanitizer",
    "severity": "warning",
    "kind": "memory-leak",
-   "message": "Memory leak: 24 bytes in 1 object(s) were never freed",
+   "message": "Memory leak (direct): 24 bytes in 1 object(s) lost, never freed. Objects only reachable through them are counted in the total below",
    "line": 3
+  },
+  {
+   "source": "sanitizer",
+   "severity": "warning",
+   "kind": "memory-leak",
+   "message": "Total never freed: 72 bytes in 3 object(s) (24 bytes in 1 directly lost, 48 bytes in 2 reachable only through those)"
   },
   {
    "source": "runtime",
@@ -2011,8 +2277,8 @@
    "message": "The program finished with exit code 5."
   }
  ],
- "compile_ms": 82.9,
- "trace_ms": 310.0,
+ "compile_ms": 102.7,
+ "trace_ms": 389.1,
  "status": "ok",
  "complete": true,
  "stdout": "",

@@ -167,6 +167,74 @@ class AllocBreak(gdb.Breakpoint):
         return False
 
 
+def _load_statement_starts():
+    """Unrelocated addresses where the compiler marked a statement start in the user's file (written by
+    cpp_trace.statement_starts from the program's own line table). None when unavailable: use gdb's view alone."""
+    try:
+        with open(os.path.join(D, "stmt_starts.json"), encoding="utf-8") as fh:
+            return frozenset(json.load(fh))
+    except (OSError, ValueError):
+        return None
+
+
+STMT_STARTS = _load_statement_starts()
+LOAD_BIAS = [0]   # where the program was loaded (position-independent executables): runtime address - file address
+
+
+def starts_statement(pc):
+    """True when the compiler marked `pc` as the start of a statement. gdb's own answer (find_pc_line) misses some of
+    them: when g++ 13 and later tag a line with a "discriminator", gdb drops a second line-table entry for that line."""
+    if STMT_STARTS is None:
+        return gdb.find_pc_line(pc).pc == pc
+    return pc - LOAD_BIAS[0] in STMT_STARTS
+
+
+class ReturnStop(gdb.Breakpoint):
+    """A one-off stop at the caller's return address, set just before a function returns, when the compiler marked a
+    statement start there that gdb's line table lost. Without it, `step` runs straight past the caller's step back
+    (in `return n * fact(n - 1);`, the multiplication after the inner call returns). The same address is also the
+    return address of deeper calls in a recursion, so only the expected activation (by user-frame depth) stops."""
+    def __init__(self, pc, depth):
+        super().__init__("*0x%x" % pc, internal=True)
+        self.depth = depth
+        self.silent = True
+
+    def stop(self):
+        try:
+            return len(user_frames()) == self.depth
+        except (gdb.error, RuntimeError, Stop):
+            return False
+
+
+def arm_return_stop():
+    """Before the next `step`: if the current function is at its closing line (it returns next) and gdb would not stop
+    at the caller's statement start by itself, put a ReturnStop there. Returns the breakpoint, or None."""
+    if not STMT_STARTS:
+        return None
+    try:
+        newest = gdb.newest_frame()
+        if not is_user(newest) or newest.find_sal().line != closing_line(newest):
+            return None
+        caller = newest.older()
+        if caller is None or not is_user(caller):
+            return None
+        ra = caller.pc()
+        if not starts_statement(ra) or gdb.find_pc_line(ra).pc == ra:
+            return None   # not a statement start, or gdb stops there anyway
+        return ReturnStop(ra, len(user_frames()) - 1)
+    except (gdb.error, RuntimeError, Stop):
+        return None
+
+
+def disarm(bp):
+    if bp is not None:
+        try:
+            if bp.is_valid():
+                bp.delete()
+        except (gdb.error, RuntimeError):
+            pass
+
+
 class AllocDone(gdb.FinishBreakpoint):
     def __init__(self, frame, size, kind):
         super().__init__(frame, internal=True)
@@ -739,6 +807,16 @@ def closing_line(frame):
     return _closing[key]
 
 
+def at_closing_brace(frame, line):
+    """True on the closing line of a function that spans several lines: where its locals' destructors run. A function
+    written on one line has its whole body on that line, so this is never true there."""
+    close = closing_line(frame)
+    if line != close:
+        return False
+    fn = frame.function()
+    return fn is None or fn.line != close
+
+
 def is_user(frame):
     sal = frame.find_sal()
     return sal.symtab is not None and _in_source(sal.symtab)
@@ -1069,6 +1147,8 @@ def safe_chain():
 def handle_catchpoints(ev):
     """Follow C++ throw/catch stops until the program is at an ordinary line stop, a signal, or the end."""
     while alive() and isinstance(ev, gdb.BreakpointEvent):
+        if any(isinstance(b, ReturnStop) for b in getattr(ev, "breakpoints", ())):
+            return ev                   # the caller's step back after a return: an ordinary line stop
         try:
             name = gdb.newest_frame().name()
         except gdb.error:
@@ -1104,6 +1184,8 @@ def run():
         gdb.execute("set auto-load safe-path /usr/share/gdb/auto-load:/usr/share/gcc:/usr/lib")
         gdb.execute("set auto-load scripts-directory $debugdir:$datadir/auto-load:/usr/share/gdb/auto-load")
         main_bp = gdb.Breakpoint("main", internal=True)
+        fn = gdb.lookup_global_symbol("main")
+        main_at_rest = int(fn.value().address) if fn is not None else None   # before the run: the file address
         resume("run < %s > %s 2> %s" % (os.path.join(D, "stdin.txt"), os.path.join(D, "stdout.txt"),
                                           os.path.join(D, "stderr.txt")))
         if not alive():
@@ -1112,6 +1194,8 @@ def run():
         MAPS.refresh()
         fn = gdb.lookup_global_symbol("main")
         GLOBALS_LINE[0] = fn.line if fn is not None else 1
+        if fn is not None and main_at_rest is not None:
+            LOAD_BIAS[0] = int(fn.value().address) - main_at_rest
         for spec, role, kind in (("*_Znwm", "new", "single"), ("*_Znam", "new", "array"),
                                  ("*_ZdlPv", "free", "single"), ("*_ZdlPvm", "free", "single"),
                                  ("*_ZdaPv", "free", "array"), ("*_ZdaPvm", "free", "array"),
@@ -1136,8 +1220,10 @@ def run():
         ACT[len(chain) - 1] = 1
         ev = None
         while True:
+            back = arm_return_stop()
             ev = resume("step")
             ev = handle_catchpoints(ev)
+            disarm(back)
             sig = signal_name(ev)
             if sig == "SIGINT":
                 # cpp_trace.py interrupts a program that stays inside one source line for too long
@@ -1173,8 +1259,11 @@ def run():
                 if not alive():
                     break
                 continue
+            climbed = False
             if not is_user(gdb.newest_frame()):
-                # step landed in header code that has debug info (templates): run back out to our file
+                # step landed in code outside our file that has debug info (libstdc++ templates, or the C library when
+                # its debug symbols are installed): run back out to our file
+                climbed = True
                 guard = 0
                 while alive() and not is_user(gdb.newest_frame()) and guard < 200:
                     guard += 1
@@ -1226,10 +1315,17 @@ def run():
                 dead = len(cur) - 1 if line == closing_line(top) else None  # one-line function: no separate return event
             else:
                 if len(cur) < len(prev):
-                    # A function just returned. gdb reports the middle of the caller's line; skip that stop.
+                    # A function just returned. In the middle of the caller's line: skip that stop. At a statement start
+                    # the compiler marked (the rest of the caller's line, after the call): show it.
                     prev, dead = cur, None
-                    if top.pc() != top.find_sal().pc:
+                    if not starts_statement(top_pc):
                         continue
+                elif climbed and last is not None and last[0] == line and not at_closing_brace(top, line):
+                    # Back from library code into the line that called it, in the same activation. gdb's own `step`
+                    # never stops inside the line it started from, so this is not a new step: go on to the next line.
+                    # Not at a closing brace: there the destructors of library objects (std::vector, std::string) run
+                    # in library code, and these stops are what show the objects after destruction (buffer released).
+                    continue
                 if line == closing_line(top) and dead != len(cur) - 1:
                     dead = len(cur) - 1
                     emit("return", chain, None, ret=lambda: return_value(top))
