@@ -172,6 +172,52 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
                 "events": events, **result}
 
 
+MAX_COUNT_LINES = 50_000_000
+
+
+def count(source, stdin="", timeout=5.0, max_lines=20_000_000):
+    """Run a program once without recording and count line runs and function calls (count_worker.py).
+
+    Returns {"status", "lines", "calls", "per_line", "functions", ...}. Status is "ok", "error" (the program raised,
+    or its source does not parse), "limit" (more than max_lines line runs), "timeout", or "worker_error". The same
+    isolation as capture(): a fresh interpreter, a temporary folder, resource limits, and a kill of the process group.
+    Used by the growth estimate, which runs a program at several input sizes."""
+    if len(source.encode("utf-8")) > 65536:
+        raise ValueError("Source exceeds 64 KiB")
+    if len(stdin.encode("utf-8")) > 8192:
+        raise ValueError("Input exceeds 8 KiB")
+    if not 0.05 <= timeout <= 10 or not 1 <= max_lines <= MAX_COUNT_LINES:
+        raise ValueError("Limits out of range")
+    worker = Path(__file__).with_name("count_worker.py").resolve()
+    started = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="codeviz-count-") as folder:
+        root = Path(folder)
+        (root / "request.json").write_text(json.dumps({"source": source, "stdin": stdin, "max_lines": max_lines,
+                                                       "cpu_seconds": int(timeout) + 2}), encoding="utf-8")
+        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
+        with (root / "worker.log").open("wb") as log:
+            proc = subprocess.Popen([sys.executable, "-I", str(worker), str(root)], cwd=root, env=env,
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=(os.name == "posix"))
+            timed_out = not _wait(proc, timeout)
+            try:
+                _kill_group(proc)
+            finally:
+                proc.wait()
+        result_file = root / "result.json"
+        if timed_out:
+            result = {"status": "timeout", "limit_hit": {"kind": "wall_time", "limit": timeout}}
+        elif result_file.exists():
+            result = json.loads(result_file.read_text(encoding="utf-8"))
+        else:
+            result = {"status": "worker_error", "worker_exit_code": proc.returncode}
+            if proc.returncode == -getattr(signal, "SIGXCPU", 0):
+                result["limit_hit"] = {"kind": "cpu_time", "limit": int(timeout) + 2}
+    result.setdefault("lines", None)
+    result.setdefault("calls", None)
+    result["ms"] = round((time.perf_counter() - started) * 1000, 1)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)

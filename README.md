@@ -4,7 +4,7 @@ An interactive web app that records the execution of unmodified **Python** or **
 
 Status: Milestones 1 to 7 are done: the tracers and replay interface for Python and C++, design documentation, reproducible demos and a technical evaluation (`docs/EVALUATION.md`). See `plan.md` for the roadmap.
 
-> **Local use only, trusted programs only.** Traced code runs as your OS user and can read files and use the network. A separate process, resource limits and a temporary working directory are not a sandbox. Do not expose the backend publicly or run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), so do not run programs that are unsafe to run twice.
+> **Local use only, trusted programs only.** Traced code runs as your OS user and can read files and use the network. A separate process, resource limits and a temporary working directory are not a sandbox. Do not expose the backend publicly or run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), and the growth estimate reruns a program once per input size, so do not use those on programs that are unsafe to rerun.
 
 ## How it works
 
@@ -38,7 +38,10 @@ The design in four points (the full version, with the reasons and the alternativ
 - **Stepping**: next/previous, **Step over** / **Back over** a call, **Step out** of the current function, breakpoints (click a line number), play with a speed choice, and a timeline with marks for calls, returns and exceptions.
 - **Keyboard shortcuts**: arrows to step, Shift + arrows to step over/out, Home/End, Space to play; press **?** for the list.
 - **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). Press it again for full detail; the choice is remembered.
-- **Details tabs**: Heap, Call stack, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
+- **Call tree**: every function call as a box with its arguments and result, growing as you step; the calls on the stack are highlighted and a call repeated with the same arguments is dashed, so the wasted work in naive recursion stands out. Click a call to jump to it. It opens first for a function that calls itself.
+- **Cost**: what the run cost, counted from the recording: lines run, calls per function, the deepest recursion, the lines that ran most, and a plain-words note when calls repeat work already done. **Counts** in the source shows beside each line how many times it ran before this step, with a heat bar. 
+- **How the work grows** (in the Cost tab): pick which number in the code is the input size and press **Measure growth**. The program runs again at sizes 1, 2, 3, 4, 6, 8 ... in a fast counting mode that records nothing, and the result is a chart, a table and the closest curve (n, n log n, n², n³, log n, constant, or exponential with its measured base). It says when it cannot tell two curves apart or when none fits. Python and C++ (counted with gcov). It reruns your program, so use it only on programs that are safe to rerun.
+- **Details tabs**: Heap, Call stack, Call tree, Cost, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
 - **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
 
 ## Quick start

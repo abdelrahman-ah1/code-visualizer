@@ -14,13 +14,18 @@ import { WhatChanged } from './WhatChanged';
 import { Predict, initialPredict } from './Predict';
 import type { PredictState } from './Predict';
 import { Info } from './Info';
+import { CallTree } from './CallTree';
+import { buildCallTree } from '../calltree';
+import { Cost } from './Cost';
+import { lineCounts } from '../cost';
 import { describeStep } from '../changes';
 import { SHORTCUTS, shortcutFor, trackFocusSource } from '../shortcuts';
 import { stepBackOver, stepOut, stepOver } from '../stepping';
 import { buildLineIndex, stopIndexes, unreachedLines } from '../breakpoints';
-type TabId = 'heap' | 'stack' | 'watch' | 'predict' | 'findings';
+type TabId = 'heap' | 'stack' | 'calls' | 'cost' | 'watch' | 'predict' | 'findings';
 const TABS: { id: TabId; label: string }[] = [
-  { id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' },
+  { id: 'heap', label: 'Heap' }, { id: 'stack', label: 'Call stack' }, { id: 'calls', label: 'Call tree' }, { id: 'cost', label: 'Cost' },
+  { id: 'watch', label: 'Watch' }, { id: 'predict', label: 'Predict' },
   { id: 'findings', label: 'Findings' }
 ];
 interface Props {
@@ -34,6 +39,15 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const unreached = useMemo(() => unreachedLines(lineIndex, breakpoints), [lineIndex, breakpoints]);
   const p = usePlayback(trace.events.length, stops), event = trace.events[p.index];
   const scenes = useMemo(() => sceneCache(trace), [trace]);
+  const calls = useMemo(() => buildCallTree(trace.events), [trace]);
+  // A function that calls itself: the call tree is the most telling panel, so it opens first (after Findings).
+  const recursive = useMemo(() => calls.nodes.some((n) => n.parent !== null && calls.nodes[n.parent].fn === n.fn), [calls]);
+  // Counts in the source: how many times each line ran before this step, the heat scaled to the whole run's busiest
+  // line so colours do not shift while stepping. Computed only while the view is on.
+  const [showCounts, setShowCounts] = useState(false);
+  useEffect(() => setShowCounts(false), [trace]);
+  const maxCount = useMemo(() => Math.max(0, ...lineCounts(trace.events, trace.events.length).values()), [trace]);
+  const counts = useMemo(() => (showCounts ? lineCounts(trace.events, p.index) : null), [showCounts, trace, p.index]);
   // Build the rest in small slices while the user looks at the first steps, so a far seek stays cheap and the page never stalls.
   useEffect(() => {
     let t = 0;
@@ -49,8 +63,9 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   useEffect(() => setPredict(initialPredict), [trace]);
   useEffect(() => setPredict((s) => (s.picked && s.picked.step !== p.index ? { ...s, picked: null } : s)), [p.index]);
   const found = (trace.diagnostics ?? []).filter((d) => d.severity === 'error').length;
-  // Findings opens by itself when the recording has problems; otherwise Heap is open by default.
-  const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
+  // Findings opens by itself when the recording has problems; for a function that calls itself the Call tree opens;
+  // otherwise Heap is open by default.
+  const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : recursive ? 'calls' : 'heap');
   const nullWord = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None';
   // A reference link anywhere (Call stack, a return value, the Heap itself) opens the Heap tab and moves focus to the
   // object. Only one tab is mounted at a time, so a plain #heap-o3 link from another tab had nothing to go to.
@@ -117,7 +132,8 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     </div>
     <div className="replay-grid">
       <div className="col-left">
-        {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} highlightNames={hoverNames} kind={event.event} breakpoints={breakpoints} onToggleBreakpoint={onToggleBreakpoint}/>}
+        {event && <Source lines={lines} line={event.line} ranLine={summary?.ranLine} highlightNames={hoverNames} kind={event.event} breakpoints={breakpoints}
+          onToggleBreakpoint={onToggleBreakpoint} counts={counts} maxCount={maxCount} onToggleCounts={() => setShowCounts((v) => !v)}/>}
         {summary && <WhatChanged summary={summary}/>}
         <section className="panel output"><h2>Captured output <small>{atEnd ? 'final record, if available' : 'at this snapshot'}</small></h2>
         {(trace.stdout === undefined || trace.stderr === undefined) && <p className="warning">Final output is missing. At the end, the last checkpoint is shown and may lag.</p>}
@@ -138,6 +154,10 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
             : <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}>
             {shown === 'heap' && event && <Heap event={event}/>}
             {shown === 'stack' && event && <CallStack event={event}/>}
+            {shown === 'cost' && <Cost trace={trace} tree={calls} index={p.index} lines={lines} countsShown={showCounts}
+              onShowCounts={() => setShowCounts((v) => !v)}/>}
+            {shown === 'calls' && <CallTree tree={calls} events={trace.events} complete={trace.complete} index={p.index} simple={simple}
+              nullWord={nullWord} onSeek={p.seek}/>}
             {shown === 'watch' && event && <Watch trace={trace} index={p.index} watches={watches} onAdd={onAddWatch} onRemove={onRemoveWatch} onSeek={p.seek}/>}
             {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
             {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord}

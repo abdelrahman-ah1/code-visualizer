@@ -670,6 +670,80 @@ def sanitizer_check(gpp, root, stdin, timeout, env, result):
         result["diagnostics"] = [diag("sanitizer", "info", "check-failed", None, "The memory check could not run: %s" % type(exc).__name__)]
 
 
+# ---------------------------------------------------------------- counting (growth estimate)
+def find_gcov(gpp):
+    """The gcov that belongs to this g++ (gcov reads the compiler's own counter files, so the versions must match):
+    CODEVIZ_GCOV, else gcov-N next to g++-N, else plain gcov."""
+    explicit = os.environ.get("CODEVIZ_GCOV")
+    if explicit:
+        return explicit
+    m = re.search(r"g\+\+(-\d+)?$", os.path.basename(gpp or ""))
+    return (m and m.group(1) and shutil.which("gcov" + m.group(1))) or shutil.which("gcov")
+
+
+def count_cpp(source, stdin="", timeout=5.0):
+    """Run a C++ program once at full speed and count line runs and function calls, with the compiler's own counters.
+
+    The program is compiled with --coverage, run natively (no gdb, no sanitizers) under the usual limits, and gcov
+    reads the counters it wrote at exit. A line count is how many times the line's code ran; a call count how many times
+    a function was entered (main not counted). Same answer shape as trace_capture.count(). A program that crashes or is
+    killed writes no counters, so it reports its status without counts."""
+    if len(source.encode("utf-8")) > 65536:
+        raise ValueError("Source exceeds 64 KiB")
+    if len(stdin.encode("utf-8")) > 8192:
+        raise ValueError("Input exceeds 8 KiB")
+    if not 0.05 <= timeout <= 10:
+        raise ValueError("Limits out of range")
+    started = time.perf_counter()
+    done = lambda **r: {"lines": None, "calls": None, **r, "ms": round((time.perf_counter() - started) * 1000, 1)}
+    gdb, gpp = find_tools()
+    gcov = find_gcov(gpp)
+    if NATIVE_WINDOWS or not gpp or not gcov:
+        return done(status="worker_error", error={"type": "ToolchainMissing"},
+                    message="Counting C++ needs g++ and gcov on PATH (gcov comes with g++).")
+    scan = scan_source(source)
+    if scan:
+        return done(status="unsupported", diagnostics=scan)
+    env = child_env()
+    with tempfile.TemporaryDirectory(prefix="codeviz-cpp-count-") as folder:
+        root = Path(folder)
+        (root / SOURCE_NAME).write_text(source, encoding="utf-8")
+        (root / "stdin.txt").write_text(stdin, encoding="utf-8")
+        with open(root / "compile.log", "wb") as log:
+            code, timed_out, _ = run_limited([gpp, *STD_FLAGS, "-O0", "-fno-inline", "--coverage", SOURCE_NAME, "-o", "prog"],
+                                             root, COMPILE_TIMEOUT, env, stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5)
+        if code != 0 or not (root / "prog").exists():
+            errors = [d for d in parse_compiler(read_text(root / "compile.log", 100000)) if d["severity"] == "error"]
+            return done(status="error", error={"type": "CompileError", **({"line": errors[0]["line"]} if errors and errors[0].get("line") else {})})
+        run_dir = root / "run_count"
+        run_dir.mkdir()
+        with open(root / "stdin.txt", "rb") as fin, open(os.devnull, "wb") as sink:
+            code, timed_out, _ = run_limited([str(root / "prog")], run_dir, timeout, env, stdin=fin, stdout=sink, stderr=sink,
+                                             cpu=timeout + 1, address_space=1024 ** 3)
+        if timed_out:
+            return done(status="timeout", limit_hit={"kind": "wall_time", "limit": timeout})
+        gcda = sorted(root.glob("*.gcda"))
+        if not gcda:                                  # killed by a signal before exit: no counters were written
+            return done(status="error", error={"type": "Crash" if code and code < 0 else "NoCounts"}, exit_code=code)
+        with open(root / "gcov.json", "wb") as out:
+            gcode, gtimeout, _ = run_limited([gcov, "--json-format", "--stdout", gcda[0].name], root, 10.0, env, stdout=out, cpu=10)
+        try:
+            report = json.loads(read_text(root / "gcov.json", 20_000_000))
+            mine = next(f for f in report["files"] if os.path.basename(f["file"]) == SOURCE_NAME)
+        except (ValueError, KeyError, StopIteration):
+            return done(status="worker_error", error={"type": "GcovFailed"})
+    per_line = {str(l["line_number"]): l["count"] for l in mine["lines"]}
+    functions = {}
+    for f in mine["functions"]:
+        name = re.sub(r"\(.*$", "", f.get("demangled_name") or f["name"])
+        if name != "main":
+            functions[name] = functions.get(name, 0) + f["execution_count"]
+    # The program finished (its counters were written at exit), whatever exit code it chose: an exit code is the
+    # program's own answer (e.g. `return r == 24 ? 0 : 1;` is 1 at other sizes), not a failure of the count.
+    return done(status="ok", lines=sum(per_line.values()), calls=sum(functions.values()), per_line=per_line,
+                functions=dict(sorted(functions.items())), **({"exit_code": code} if code else {}))
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)

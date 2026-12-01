@@ -32,8 +32,8 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from trace_capture import capture  # noqa: E402  (needs ROOT on sys.path first)
-from cpp_trace import NATIVE_WINDOWS, capture_cpp, find_tools, tool_version  # noqa: E402
+from trace_capture import capture, count  # noqa: E402  (needs ROOT on sys.path first)
+from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -169,10 +169,19 @@ class TraceRequest(BaseModel):
     pooled: bool = False   # Python only: answer in node-pool/2 (each distinct node written once); default is the plain 1.0 shape
 
 
+class CountRequest(BaseModel):
+    # One counting run for the growth estimate: no recording, just line runs and calls (trace_capture.count, cpp_trace.count_cpp).
+    source: str = Field(max_length=65536)
+    stdin: str = Field(default="", max_length=8192)
+    language: Literal["python", "cpp"] = "python"
+    timeout: float = Field(default=5.0, ge=0.05, le=10)
+    max_lines: int = Field(default=20_000_000, ge=1, le=50_000_000)   # Python only; C++ counts at native speed
+
+
 def cpp_status():
     """Is the C++ toolchain installed? Looked up on every call so installing gdb needs no restart."""
     gdb, gpp = find_tools()
-    out = {"available": bool(gdb and gpp), "gpp": bool(gpp), "gdb": bool(gdb)}
+    out = {"available": bool(gdb and gpp), "gpp": bool(gpp), "gdb": bool(gdb), "gcov": bool(gpp and find_gcov(gpp))}
     if NATIVE_WINDOWS:
         out["unsupported_platform"] = True   # not a missing install: C++ mode needs Linux or WSL2
     return out
@@ -236,3 +245,25 @@ def trace(req: TraceRequest):
     timing = f"capture;dur={(captured - started) * 1000:.1f}, encode;dur={(encoded - captured) * 1000:.1f}"
     return Response(body, media_type="application/json",
                     headers={"Server-Timing": timing, "Cache-Control": "no-store"})
+
+
+@app.post("/api/count")
+def count_run(req: CountRequest):
+    """Run a program once without recording and return its counts (status, lines, calls, per_line, functions).
+
+    The growth estimate calls this once per input size. Like /api/trace, a program's own failure (an exception, a
+    timeout, a crash) comes back as HTTP 200 with that status; HTTP errors are for requests that never ran."""
+    if not _slots.acquire(blocking=False):
+        return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
+    try:
+        if req.language == "cpp":
+            return count_cpp(req.source, req.stdin, req.timeout)
+        return count(req.source, req.stdin, req.timeout, req.max_lines)
+    except ValueError as exc:
+        return fail(413, "too_large", str(exc))
+    except Exception as exc:  # a launcher bug must not take the server down
+        log.exception("Counter failed (language=%s)", req.language)
+        return fail(500, "counter_failed", f"The counter failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
+    finally:
+        _slots.release()
+
