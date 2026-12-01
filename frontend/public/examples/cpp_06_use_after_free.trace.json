@@ -85,13 +85,13 @@
      "locals": {
       "n": {
        "kind": "ref",
-       "id": "o2"
+       "id": "o1"
       }
      }
     }
    ],
    "heap": {
-    "o2": {
+    "o1": {
      "type": "Node",
      "opaque": true,
      "freed": true,
@@ -115,13 +115,13 @@
      "locals": {
       "n": {
        "kind": "ref",
-       "id": "o2"
+       "id": "o1"
       }
      }
     }
    ],
    "heap": {
-    "o2": {
+    "o1": {
      "type": "Node",
      "opaque": true,
      "freed": true,
@@ -145,13 +145,13 @@
      "locals": {
       "n": {
        "kind": "ref",
-       "id": "o2"
+       "id": "o1"
       }
      }
     }
    ],
    "heap": {
-    "o2": {
+    "o1": {
      "type": "Node",
      "opaque": true,
      "freed": true,
@@ -180,8 +180,8 @@
    "allocated_line": 4
   }
  ],
- "compile_ms": 325.1,
- "trace_ms": 411.9,
+ "compile_ms": 346.2,
+ "trace_ms": 389.4,
  "status": "ok",
  "complete": true,
  "stdout": "1431655787\n",

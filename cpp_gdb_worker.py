@@ -600,7 +600,9 @@ class Encoder:
         return self.pointee(addr, v.dereference(), tname, depth, ptr_target=target)
 
     def freed(self, rec, addr, target, tname):
-        key = ("f", rec["serial"], addr - rec["start"], str(target))
+        # The same key as the live block (pointee): one object keeps one id and becomes freed, so the viewer can say
+        # "was freed" and keep its box in place, instead of showing a new object where the old one was.
+        key = ("h", rec["serial"], addr - rec["start"], str(target))
         nid = self.ids.get(key)
         if nid is None:
             self.next_id += 1

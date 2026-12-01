@@ -386,6 +386,11 @@ class Supported(unittest.TestCase):
         node = after["heap"][after["frames"][-1]["locals"]["n"]["id"]]
         self.assertTrue(node.get("freed"))
         self.assertNotIn("fields", node)                       # freed memory is never shown as if it were valid
+        # The same block before and after `delete n;` is one object with one id that becomes freed, not a new object:
+        # otherwise "What this step did" says a node was created when one was deleted, and the box loses its identity.
+        before = [e for e in r["events"] if e["line"] == 5][0]  # before delete runs
+        self.assertEqual(before["frames"][-1]["locals"]["n"]["id"], after["frames"][-1]["locals"]["n"]["id"])
+        self.assertFalse(before["heap"][before["frames"][-1]["locals"]["n"]["id"]].get("freed"))
 
 
 @unittest.skipUnless(HAVE_TOOLS, "g++ and gdb are required for the C++ tracer tests")
