@@ -437,3 +437,5 @@ h2 .info { margin-left:6px; }
 .growth-chart circle { fill:var(--warn); stroke:var(--bg); stroke-width:1; }
 .growth-table-wrap { max-height:220px; overflow:auto; }
 .start-line input { width:5.5em; }
+.run-panel.collapsed select[aria-label="Example program"] { max-width:170px; }
+.run-panel.collapsed .start-line .info { display:none; }
