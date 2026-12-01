@@ -360,3 +360,29 @@ h2 .info { margin-left:6px; }
 .old-val, .cell-old { text-decoration:line-through; fill:var(--muted); opacity:.85; }
 .cell-old { font:10px ui-monospace, monospace; }
 .old-val { font-size:11px; }
+
+/* Recursion tree (CallTree.tsx): boxes laid out once per run; the stack is highlighted, repeats dashed. Inside the
+   details panel the tree's scroll area takes all the height left; elsewhere (phones) it stops at 460px. */
+.calltree { display:flex; flex-direction:column; }
+.tabs-panel [role=tabpanel] > .calltree { height:100%; }
+.calltree-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.calltree-head button { min-height:32px; padding:4px 12px; }
+.calltree-head button[aria-pressed=true] { border-color:var(--accent); background:var(--chosen); }
+.calltree-scroll { flex:1 1 auto; min-height:120px; max-height:460px; overflow:auto; margin-top:6px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+@media(min-width:1100px) and (min-height:600px) { .tabs-panel [role=tabpanel] .calltree-scroll { max-height:none; } }
+.calltree-scroll svg { display:block; }
+.calltree-now { font-size:12px; color:var(--muted); margin:4px 0 0; }
+.ct-edge { stroke:var(--line); stroke-width:1.5; fill:none; }
+.ct-edge.active,.ct-edge.current { stroke:var(--accent); stroke-width:2.5; }
+.ct-edge.future { stroke-dasharray:3 4; opacity:.45; }
+.ct-node { cursor:pointer; }
+.ct-node rect { fill:var(--raised); stroke:var(--line); stroke-width:1.5; }
+.ct-node.repeat rect { stroke-dasharray:5 4; stroke:var(--warn); }
+.ct-node.active rect { stroke:var(--accent); stroke-width:2; }
+.ct-node.current rect { fill:var(--chosen); stroke:var(--accent); stroke-width:3; }
+.ct-node.future { opacity:.35; }
+.ct-node:focus-visible rect { stroke:var(--accent); stroke-width:3; }
+.ct-node:focus { outline:none; }
+.ct-call { font:600 12px ui-monospace, monospace; fill:var(--ink); }
+.ct-result { font:11px ui-monospace, monospace; fill:var(--muted); }
+.ct-node.current .ct-result,.ct-node.active .ct-result { fill:var(--ink); }

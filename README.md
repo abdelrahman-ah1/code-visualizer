@@ -38,7 +38,8 @@ The design in four points (the full version, with the reasons and the alternativ
 - **Stepping**: next/previous, **Step over** / **Back over** a call, **Step out** of the current function, breakpoints (click a line number), play with a speed choice, and a timeline with marks for calls, returns and exceptions.
 - **Keyboard shortcuts**: arrows to step, Shift + arrows to step over/out, Home/End, Space to play; press **?** for the list.
 - **Simple view** hides run-local IDs and side notes and names objects by their variables ("head.next" rather than "o3"). **Full detail** brings them back; the choice is remembered.
-- **Details tabs**: Heap, Call stack, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
+- **Call tree**: every function call as a box with its arguments and result, growing as you step; the calls on the stack are highlighted and a call repeated with the same arguments is dashed, so the wasted work in naive recursion stands out. Click a call to jump to it. It opens first for a function that calls itself.
+- **Details tabs**: Heap, Call stack, Call tree, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
 - **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
 
 ## Quick start

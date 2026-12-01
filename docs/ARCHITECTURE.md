@@ -170,6 +170,9 @@ All of these are pure functions of the recording (and the source text), with uni
 - `changes.ts`: "What this step did", the difference between the previous and the current snapshot in plain words.
 - `indexmarks.ts`: integer variables used to index an array, drawn under the cell they point at.
 - `watch.ts`: watches such as `head.next.value` are paths walked through saved frames and heap. Nothing is evaluated.
+- `calltree.ts`: the recursion tree. Calls are found from `call` events and stack depth (an activation also closes when
+  the stack gets shallower, for C++ one-line functions and exceptions); the layout is computed once for the whole run, so
+  a box never moves while stepping, and a call repeated with the same arguments is marked.
 - `predict.ts`: "predict, then reveal" questions generated deterministically, so everyone sees the same question at the
   same step.
 
@@ -177,7 +180,8 @@ All of these are pure functions of the recording (and the source text), with uni
 
 `App.tsx` loads recordings and owns the editor draft, breakpoints and watches. `Replay.tsx` lays out one recording:
 `Source.tsx`, `Controls.tsx`, `WhatChanged.tsx`, the diagram `Structures.tsx` (with the call stack drawn inside it by
-`Frames.tsx`), and the tabs `Memory.tsx` (heap and call stack), `Watch.tsx`, `Predict.tsx` and `Diagnostics.tsx`.
+`Frames.tsx`), and the tabs `Memory.tsx` (heap and call stack), `CallTree.tsx`, `Watch.tsx`, `Predict.tsx` and
+`Diagnostics.tsx`.
 
 ### 6.6 Exporting a session: `session.ts`, `session-template.ts`
 
