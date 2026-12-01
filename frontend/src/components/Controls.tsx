@@ -22,10 +22,12 @@ export function Controls({ playback: p, count, stops = [], events = [] }: { play
     <span className="step-main">
       <button className="icon-button" onClick={() => p.seek(0)} disabled={atStart} aria-label="First" title="First step"><Icon d={ICONS.first}/></button>
       <button className="step-big" onClick={() => p.seek(p.index - 1)} disabled={atStart}><Icon d={ICONS.prev}/> Previous</button>
+      {/* Only in the phone's bottom bar, where the timeline label is scrolled away. The slider already announces it. */}
+      <span className="step-count" aria-hidden="true">{count ? `${p.index + 1}/${count}` : ''}</span>
       <button className="step-big primary" onClick={() => p.seek(p.index + 1)} disabled={atEnd}>Next <Icon d={ICONS.next}/></button>
       <button className="icon-button" onClick={() => p.seek(count - 1)} disabled={atEnd} aria-label="Last" title="Last step"><Icon d={ICONS.last}/></button>
-      <button className="play-button" onClick={p.toggle} disabled={count < 2}><Icon d={p.playing ? ICONS.pause : ICONS.play}/> {p.playing ? 'Pause'
-        : p.index === count - 1 && count > 1 ? 'Replay' : 'Play'}</button>
+      <button className="play-button" onClick={p.toggle} disabled={count < 2}><Icon d={p.playing ? ICONS.pause : ICONS.play}/> <span className="btn-label">{p.playing ? 'Pause'
+        : p.index === count - 1 && count > 1 ? 'Replay' : 'Play'}</span></button>
     </span>
     {events.length > 0 && <span className="step-group" role="group" aria-label="Debugger stepping">
       <button onClick={() => go(back)} disabled={back === undefined} title="Go back to the previous step in this function, skipping the insides of calls">Back over</button>
@@ -38,12 +40,14 @@ export function Controls({ playback: p, count, stops = [], events = [] }: { play
       <button onClick={p.nextBreak} disabled={nextStop(stops, p.index) === undefined} aria-label="Next breakpoint"
         title="Jump to the next recorded stop on a breakpoint line">Breakpoint <span aria-hidden="true">▸</span></button>
     </span>}
-  </div><div className="timeline"><label htmlFor="step">{count ? `Step ${p.index + 1} of ${count}` : 'No steps'}</label>
+  </div><div className="timeline">
+    {/* Speed sits on the label row: as its own item it wrapped onto a second line below about 1100px. */}
+    <div className="timeline-head"><label htmlFor="step">{count ? `Step ${p.index + 1} of ${count}` : 'No steps'}</label>
+      <label className="speed">Speed<select aria-label="Playback speed" value={p.speed} onChange={(e) => p.setSpeed(Number(e.target.value))}>
+        {[0.5, 1, 2, 4, 8].map((speed) => <option value={speed} key={speed}>{speed} steps/s</option>)}</select></label></div>
     <input id="step" aria-label="Step timeline" aria-valuetext={count ? `Step ${p.index + 1} of ${count}` : undefined} type="range" min="0" max={Math.max(0, count - 1)} value={p.index} disabled={count < 2} onChange={(e) => p.seek(Number(e.target.value))}/>
     {marks.length > 0 && count > 1 && <div className="timeline-marks" data-testid="timeline-marks">{marks.map((m) => <button type="button" key={m.index}
       className={`tl-mark ${m.kind}`} tabIndex={-1} data-kind={m.kind} style={{ left: `${(m.index / (count - 1)) * 100}%` }} title={`Step ${m.index + 1}: ${m.label}`}
       aria-label={`Jump to step ${m.index + 1}: ${m.label}`} onClick={() => p.seek(m.index)}/>)}</div>}</div>
-    <label className="speed">Speed<select aria-label="Playback speed" value={p.speed} onChange={(e) => p.setSpeed(Number(e.target.value))}>
-      {[0.5, 1, 2, 4, 8].map((speed) => <option value={speed} key={speed}>{speed} steps/s</option>)}</select></label>
   </section>;
 }

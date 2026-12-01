@@ -67,11 +67,13 @@ test('Python values read None, C++ values read null', async ({ page }) => {
 test('the fixture menu puts the program in the editor, but never over code the reader typed', async ({ page }) => {
   await load(page, 'cpp_06_use_after_free');
   await expect(page.getByLabel('Language')).toHaveValue('cpp');
+  await page.getByRole('button', { name: 'Edit code' }).click();             // the editor folds away when a recording opens
   await expect(page.getByLabel('C++ source code')).toHaveValue(/delete n;/);
   await expect(page.getByTestId('editor-differs')).toHaveCount(0);
   await page.getByLabel('C++ source code').fill('// my own program\n');
   await expect(page.getByTestId('stale-note')).toBeVisible();
   await load(page, '05_alias');
+  await page.getByRole('button', { name: 'Edit code' }).click();
   await expect(page.getByLabel('C++ source code')).toHaveValue('// my own program\n');
   await expect(page.getByTestId('editor-differs')).toBeVisible();
   await page.getByTestId('editor-differs').getByRole('button', { name: 'Put this program in the editor' }).click();

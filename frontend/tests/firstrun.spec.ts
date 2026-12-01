@@ -6,6 +6,8 @@ test('six example cards; one click opens the recording and puts its code in the 
   await page.getByRole('button', { name: 'Explore recursion example' }).click();
   await expect(page.locator('.recording-name')).toContainText('03_recursion');
   await expect(page.locator('.frame-box')).toHaveCount(1);
+  await expect(page.locator('.editor')).toHaveCount(0);                      // the editor folds away so the replay gets the screen
+  await page.getByRole('button', { name: 'Edit code' }).click();
   await expect(page.getByLabel('Python source code')).toHaveValue(/def factorial/);
   await expect(page.getByTestId('stale-note')).toHaveCount(0);            // the editor matches the recording
 });
@@ -13,6 +15,7 @@ test('a C++ card switches the editor language to C++', async ({ page }) => {
   await page.getByRole('button', { name: 'Explore C++ tree example' }).click();
   await expect(page.locator('.recording-name')).toContainText('cpp_04_binary_tree_insert');
   await expect(page.getByLabel('Language')).toHaveValue('cpp');
+  await page.getByRole('button', { name: 'Edit code' }).click();
   await expect(page.getByLabel('C++ source code')).toHaveValue(/struct|insert/);
 });
 test('the long hints under Run are behind ⓘ, and the header has no milestone label', async ({ page }) => {

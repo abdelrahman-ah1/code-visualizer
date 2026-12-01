@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import type { Trace } from '../types';
 import { usePlayback } from '../usePlayback';
 import { eventMeaning, limitText, nullWordOf, outputAt, statusMeaning } from '../replay';
@@ -26,9 +26,9 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 interface Props {
   simple?: boolean; trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[];
-  onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void
+  onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void; header?: ReactNode
 }
-export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
+export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch, header }: Props) {
   // Built once per trace; stops are recomputed only when the chosen lines change.
   const lineIndex = useMemo(() => buildLineIndex(trace.events), [trace]);
   const stops = useMemo(() => stopIndexes(lineIndex, breakpoints), [lineIndex, breakpoints]);
@@ -104,7 +104,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.removeEventListener('keydown', onKey);
   });
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
-  return <ValueContext.Provider value={values}><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
+  return <ValueContext.Provider value={values}><div className="replay-root">{header && <div className="recording-bar">{header}</div>}<div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
     {found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}
     <b>Recorded run: {trace.status}</b>
     <span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}

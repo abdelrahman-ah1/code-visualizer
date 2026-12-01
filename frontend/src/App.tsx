@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { Trace } from './types';
 import { MAX_BYTES, parseTrace } from './parseTrace';
@@ -76,6 +76,9 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [draft]);
 
+  // Once, right after a new recording is on the page and before it is painted. Nothing above the replay changes height
+  // after this render, so there is no need to scroll again later (two late timers used to move the page under the reader).
+  useLayoutEffect(() => { if (loaded && !embedded) document.querySelector('.replay-root')?.scrollIntoView({ block: 'start' }); }, [loaded]);
   function begin() { const id = ++revision.current; setBusy(true); setError(''); return id; }
   // Parses and validates (parseTrace) before anything is shown, then swaps the recording in. True when it was shown.
   function accept(raw: string, label: string, id: number, fromRun = false): boolean {
@@ -85,11 +88,9 @@ export function App() {
       // A pooled recording is not kept as text (the parsed trace is enough): the plain 1.0 text is rebuilt when someone saves.
       rawText.current = raw.includes('"encoding":"node-pool/') ? REBUILD_ON_SAVE : raw;
       setTrace(next); setName(label); setLoaded(id); setRanSource(fromRun ? next.source : null);
-      if (fromRun) { // after a run, the editor folds away so the replay fits the screen
-        setEditorOpen(false);
-        const go = () => (document.querySelector('.replay-root') ?? document.getElementById('replay'))?.scrollIntoView({ block: 'start' });
-        setTimeout(go, 150); setTimeout(go, 700);
-      }
+      // Whatever opened it (a run, an example, a file), the editor folds away and the page scrolls to the replay (the
+      // layout effect below), so the replay gets the screen.
+      if (!embedded) setEditorOpen(false);
       setRunStats(`${next.events.length.toLocaleString()} events validated in ${Math.max(1, Math.round(ms))} ms`);
       if (!fromRun) setBreakpoints(new Set()); // a different program: old line numbers mean nothing
       return true;
@@ -136,7 +137,6 @@ export function App() {
     const id = begin();
     accept(raw, 'editor-run', id, true);
     setRunStats((s) => `${s}. Backend round trip ${Math.round(info.roundTripMs)} ms`);
-    requestAnimationFrame(() => document.getElementById('replay')?.scrollIntoView({ block: 'start' }));
   };
   const toggleBreakpoint = useCallback((line: number) => setBreakpoints((current) => { const next = new Set(current); if (!next.delete(line)) next.add(line); return next; }), []);
   const addWatch = useCallback((text: string): string | null => {
@@ -202,7 +202,7 @@ export function App() {
     setDraft((d) => ({ ...d, source: trace.source, language: nullWordOf(trace) === 'null' ? 'cpp' : 'python', edited: false }));
     setRanSource(trace.source);
   };
-  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell">
+  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'} data-loaded={trace ? '' : undefined}><div className="app-shell">
     <header>
       <div>
         <p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p>
@@ -234,20 +234,22 @@ export function App() {
     {busy && <p role="status">Reading trace...</p>}
     {error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
     <div id="replay">{trace ? <>
-      <div className="recording-name"><span className="recording-file">{name}</span>{!embedded && <ExportMenu note={SHARE_NOTICE} actions={[
-        { label: 'Export session (.html)', what: 'One file that replays offline in any browser, nothing to install.', run: () => void exportSession() },
-        ...(gzipSupported() ? [
-          { label: 'Save recording (.json.gz)', what: 'The recording itself, compressed. Open it here again with Open trace JSON.', run: () => void saveGz() },
-          { label: 'Save compact (.json.gz)', what: 'A smaller file in the experimental node-pool format.', run: () => void saveCompact() },
-        ] : [])]}/>}</div>
-      {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
-      {runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}
-      {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
-      {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"
-        className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
-      {notice && <p role="status" data-testid="export-notice">{notice}</p>}
+      {/* The recording's name, Save or share, and the notes about it sit inside the replay's one screen. */}
       <Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint}
-        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/>
+        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch} header={<>
+        <div className="recording-name"><span className="recording-file">{name}</span>{!embedded && <ExportMenu note={SHARE_NOTICE} actions={[
+          { label: 'Export session (.html)', what: 'One file that replays offline in any browser, nothing to install.', run: () => void exportSession() },
+          ...(gzipSupported() ? [
+            { label: 'Save recording (.json.gz)', what: 'The recording itself, compressed. Open it here again with Open trace JSON.', run: () => void saveGz() },
+            { label: 'Save compact (.json.gz)', what: 'A smaller file in the experimental node-pool format.', run: () => void saveCompact() },
+          ] : [])]}/>}
+          {runStats && <span className="hint load-stats" data-testid="load-stats">{runStats}.</span>}</div>
+        {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
+        {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
+        {differs && <p className="warning" data-testid="editor-differs">The editor holds a different program from this recording. <button type="button"
+          className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
+        {notice && <p role="status" data-testid="export-notice">{notice}</p>}
+      </>}/>
     </> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2>
       <p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
       <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>

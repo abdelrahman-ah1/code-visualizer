@@ -46,8 +46,11 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light']] as cons
     await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
     await expect(page.locator('.editor')).toHaveCount(0);                            // the editor folds away after a run
     await expect(page.getByRole('button', { name: 'Edit code' })).toBeVisible();
-    if (theme === 'light') await page.getByRole('button', { name: 'Light mode', exact: true }).click();
     await page.waitForFunction(() => { const r = document.querySelector('.replay-root')!.getBoundingClientRect(); return Math.abs(r.top) < 40; });  // the run scrolled here by itself
+    if (theme === 'light') {                                                         // the header button is above the replay: come back after it
+      await page.getByRole('button', { name: 'Light mode', exact: true }).click();
+      await page.locator('.replay-root').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    }
     const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
     const inView = async (sel: string, what: string) => { const b = await box(sel); expect(b.y, what + ' top').toBeGreaterThanOrEqual(-1); expect(b.y + b.height, what + ' bottom').toBeLessThanOrEqual(h + 1); };
     const fits = async (tag: string) => {

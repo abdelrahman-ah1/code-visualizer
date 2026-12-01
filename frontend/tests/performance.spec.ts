@@ -17,7 +17,7 @@ test('run the 1,800 event example end to end, then step through it', async ({ pa
   await expect(page.locator('.run-status')).toContainText('Recorded run: ok');
   const info = await page.getByTestId('run-info').innerText(), stats = await page.getByTestId('load-stats').innerText();
   const steps = await page.evaluate(async () => {
-    const next = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Next')!;
+    const next = [...document.querySelectorAll('button')].find((x) => x.textContent?.trim() === 'Next')!;
     const out: number[] = [];
     for (let i = 0; i < 100; i++) { const s = performance.now(); next.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); out.push(performance.now() - s); }
     return out.sort((a, b) => a - b);

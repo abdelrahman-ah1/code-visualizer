@@ -35,10 +35,10 @@ print(total)
 `;
 const rings = (page: Page) => page.locator('[data-testid^="access-ring-"]');
 const seek = async (page: Page, i: number) => { await page.getByLabel('Step timeline').fill(String(i)); await page.waitForTimeout(15); };
-const total = async (page: Page) => Number((await page.getByText(/Event \d+ of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
+const total = async (page: Page) => Number((await page.getByText(/Step \d+ of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
 const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running').length === 0, null, { timeout: 5000 }).then(() => page.waitForTimeout(150));
 
-const lineOf = async (page: Page) => Number(((await page.locator('.event-status b').first().textContent()) ?? '').match(/line (\d+)/)?.[1]);
+const lineOf = async (page: Page) => Number(((await page.locator('.event-status b').first().textContent()) ?? '').match(/[Ll]ine (\d+)/)?.[1]);
 async function run(page: Page, code: string) {
   await page.goto('/');
   await expect(page.getByTestId('backend-state')).toContainText('Backend online');
