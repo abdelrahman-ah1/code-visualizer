@@ -11,7 +11,7 @@ const run = (page: Page) => page.getByRole('button', { name: 'Run and record' })
 async function runCode(page: Page, code: string) {
   await (await ed(page)).fill(code);
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible();
 }
 test.beforeEach(async ({ page }) => { await page.goto('/'); await expect(page.getByTestId('backend-state')).toContainText('Backend online'); });
 
@@ -32,7 +32,7 @@ test('built-in examples load into the editor and run, including input', async ({
   await page.getByLabel('Example program').selectOption('08_stdout_input');
   await expect((await ed(page))).toHaveValue(/input\(\)/);
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible();
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(page.getByTestId('stdout')).toContainText('Hello Ada');
   await page.getByLabel('Example program').selectOption('16_bubble_sort');
@@ -62,15 +62,15 @@ test('breakpoints: play stops before the line, jump buttons move between stops, 
   await page.getByLabel('Playback speed').selectOption('8');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByTestId('breakpoint-hit')).toContainText('line 3');
-  await expect(page.getByText('Event 4 of 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 4 of 10', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();   // paused, not still playing
   await page.getByRole('button', { name: 'Play', exact: true }).click();                 // continues to the NEXT stop
-  await expect(page.getByText('Event 6 of 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 6 of 10', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Next breakpoint' }).click();
-  await expect(page.getByText('Event 8 of 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 8 of 10', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next breakpoint' })).toBeDisabled();
   await page.getByRole('button', { name: 'Previous breakpoint' }).click();
-  await expect(page.getByText('Event 6 of 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 6 of 10', { exact: true })).toBeVisible();
   // Keyboard: focus the gutter button of line 3, Enter removes it.
   await page.getByRole('button', { name: 'Breakpoint on line 3' }).focus(); await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Breakpoint on line 3' })).toHaveAttribute('aria-pressed', 'false');
@@ -100,14 +100,14 @@ test('variable watch follows values and jumps between changes', async ({ page })
   await page.getByLabel('Watch expression').fill('total'); await page.getByRole('button', { name: 'Add watch' }).click();
   await expect(page.getByTestId('watch-value')).toContainText('not in scope');
   await page.getByRole('button', { name: 'Next change of total' }).click();
-  await expect(page.getByText('Event 3 of 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 3 of 10', { exact: true })).toBeVisible();
   await expect(page.getByTestId('watch-value')).toHaveText('0');
   await expect(page.locator('.watch-changed')).toBeVisible();
   await page.getByRole('button', { name: 'Next change of total' }).click();
   await expect(page.getByTestId('watch-value')).toHaveText('1');
   await page.getByRole('button', { name: 'Next change of total' }).click();
   await expect(page.getByTestId('watch-value')).toHaveText('3');
-  await expect(page.getByText('Event 9 of 10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 9 of 10', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Next change of total' })).toBeDisabled();
   await page.getByRole('button', { name: 'Previous change of total' }).click();
   await expect(page.getByTestId('watch-value')).toHaveText('1');
@@ -176,7 +176,7 @@ test('stale notice, cancel, and draft persistence', async ({ page }) => {
   await expect(page.getByTestId('run-error')).toContainText('Stopped waiting');
   release();
   await expect(run(page)).toBeVisible();
-  await expect(page.getByText(/Event 1 of/)).toHaveCount(0);
+  await expect(page.getByText(/Step 1 of/)).toHaveCount(0);
 });
 
 test('oversized source cannot be run, and the editor tab key indents', async ({ page }) => {
@@ -200,7 +200,7 @@ test('export a run as a session; the offline file replays with breakpoints and w
   await expect(p.getByLabel('Python source code')).toHaveCount(0);   // no editor, no backend in a shared file
   await p.getByRole('button', { name: 'Breakpoint on line 3' }).click();
   await p.getByRole('button', { name: 'Next breakpoint' }).click();
-  await expect(p.getByText('Event 4 of 10', { exact: true })).toBeVisible();
+  await expect(p.getByText('Step 4 of 10', { exact: true })).toBeVisible();
   await p.getByRole('tab', { name: 'Watch' }).click();
   await p.getByLabel('Watch expression').fill('total'); await p.getByRole('button', { name: 'Add watch' }).click();
   await expect(p.getByTestId('watch-value')).toHaveText('0');
@@ -211,7 +211,7 @@ test('export a run as a session; the offline file replays with breakpoints and w
 test('screenshots: editor, run result, breakpoint and watch, desktop dark/light and phone', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByLabel('Example program').selectOption('17_reverse_linked_list');
-  await run(page).click(); await expect(page.getByText(/Event 1 of \d+/)).toBeVisible();
+  await run(page).click(); await expect(page.getByText(/Step 1 of \d+/)).toBeVisible();
   await page.getByRole('button', { name: 'Breakpoint on line 10' }).click();
   await page.getByRole('tab', { name: 'Watch' }).click();
   await page.getByLabel('Watch expression').fill('cur.value'); await page.getByRole('button', { name: 'Add watch' }).click();

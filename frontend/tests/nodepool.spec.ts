@@ -11,7 +11,7 @@ const norm = (t: string) => t.replace(/validated in \d+ ms/, 'validated in N ms'
 const upload = (page: Page, name: string, mime: string, buf: Buffer) => page.locator('input[type=file]').setInputFiles({ name, mimeType: mime, buffer: buf });
 async function views(page: Page) {
   const out: string[] = [];
-  await expect(page.getByText(/Event 1 of \d+/).first()).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/).first()).toBeVisible();
   for (const pos of ['First', 'Next', 'Next', 'Next', 'Last']) {
     const b = page.getByRole('button', { name: pos, exact: true }); if (await b.isEnabled()) await b.click();   // First is disabled at event 1
     await page.waitForTimeout(250);
@@ -48,9 +48,9 @@ test('a pooled file opens directly (plain .json and .json.gz), and an old-format
   await dl.saveAs(`${OUT}/c2.json.gz`);
   const pooledText = gunzipSync(readFileSync(`${OUT}/c2.json.gz`));
   await page.goto('/'); await upload(page, `${EX}.json`, 'application/json', pooledText);
-  await expect(page.getByText(/Event 1 of \d+/).first()).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/).first()).toBeVisible();
   await page.goto('/'); await upload(page, `${EX}.json.gz`, 'application/gzip', gzipSync(exFile()));
-  await expect(page.getByText(/Event 1 of \d+/).first()).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/).first()).toBeVisible();
 });
 test('session export embeds the pooled form, opens offline from disk and replays the same', async ({ page, browser }) => {
   await page.goto('/');

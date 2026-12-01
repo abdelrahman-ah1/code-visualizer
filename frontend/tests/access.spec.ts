@@ -34,7 +34,7 @@ rows[0][0] = 9
 print(total)
 `;
 const rings = (page: Page) => page.locator('[data-testid^="access-ring-"]');
-const seek = async (page: Page, i: number) => { await page.getByLabel('Event timeline').fill(String(i)); await page.waitForTimeout(15); };
+const seek = async (page: Page, i: number) => { await page.getByLabel('Step timeline').fill(String(i)); await page.waitForTimeout(15); };
 const total = async (page: Page) => Number((await page.getByText(/Event \d+ of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
 const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running').length === 0, null, { timeout: 5000 }).then(() => page.waitForTimeout(150));
 
@@ -44,7 +44,7 @@ async function run(page: Page, code: string) {
   await expect(page.getByTestId('backend-state')).toContainText('Backend online');
   await page.getByLabel(/source code/).fill(code);
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 30000 });
   await page.waitForTimeout(300);
 }
 // The first step whose source line is `line` and which carries an access mark.
@@ -103,7 +103,7 @@ test('a recording made before access marking draws no rings', async ({ page }) =
   const old = JSON.parse(readFileSync(new URL('../public/examples/04_list_mutation.trace.json', import.meta.url), 'utf8'));
   for (const e of old.events) delete e.accesses;
   await page.locator('input[type=file]').setInputFiles({ name: 'old.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(old)) });
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 30000 });
   for (const i of [1, 2, 3, 4]) { await seek(page, i); expect(await rings(page).count()).toBe(0); }
 });
 

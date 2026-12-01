@@ -31,7 +31,7 @@ test('arrows into an object in the first row keep their own lanes instead of sha
 });
 test('recursion: stacked frames, the current one is marked, scalars are written in the rows', async ({ page }) => {
   await load(page, '03_recursion');
-  await page.getByLabel('Event timeline').fill('11');
+  await page.getByLabel('Step timeline').fill('11');
   await expect(page.locator('.frame-box')).toHaveCount(4);
   await expect(page.locator('.frame-box.current')).toHaveCount(1);
   await expect(page.locator('.frame-box.current .frame-head')).toHaveText('factorial');

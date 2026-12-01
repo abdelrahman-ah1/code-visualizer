@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 // Fixes from the UI review: hints inside the details tabs, arrow keys after a click, links into the Heap tab, each
 // language's own null word, step controls that stay on screen, and an editor that matches the recording.
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
-const step = (page: Page) => page.getByLabel('Event timeline');
+const step = (page: Page) => page.getByLabel('Step timeline');
 const load = (page: Page, name: string) => page.getByLabel('Example trace').selectOption(name);
 
 test('hints inside the details tabs are shown', async ({ page }) => {

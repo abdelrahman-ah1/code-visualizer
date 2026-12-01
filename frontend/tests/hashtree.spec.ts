@@ -16,7 +16,7 @@ async function load(page: Page, name: string) {
   await page.getByLabel('Event limit').selectOption('2000');
   await page.getByLabel('Time limit').selectOption('10');
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 40000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 40000 });
   await page.waitForTimeout(900);
 }
 const settle = async (page: Page) => { await page.waitForFunction(() => document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity && a.playState === 'running').length === 0, null, { timeout: 5000 }); await page.waitForTimeout(250); };
@@ -59,7 +59,7 @@ test('HashTree with a dangling pointer: freed node flagged, crash-style diagnost
   await page.getByRole('button', { name: 'Edit code' }).click();
   await page.getByLabel('Example program').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 40000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 40000 });
 });
 
 test('lost pointer: the node stays allocated, keeps its values and is flagged unreferenced (before/after)', async ({ page }) => {
@@ -69,7 +69,7 @@ test('lost pointer: the node stays allocated, keeps its values and is flagged un
     const first = page.getByRole('button', { name: 'First', exact: true });
     if (await first.isEnabled()) await first.click();
     for (let i = 0; i < 30; i++) {
-      if (new RegExp(`step \\d+ · line ${n}(?!\\d)`).test((await page.locator('.event-status').first().textContent()) || '')) return;
+      if (new RegExp(`^Line ${n}(?!\\d)`).test((await page.locator('.event-status b').first().textContent()) || '')) return;
       await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.waitForTimeout(150);
     }
     throw new Error(`never reached line ${n}`);

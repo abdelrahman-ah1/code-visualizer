@@ -5,7 +5,7 @@ const fixture = (name: string) => new URL(`../public/examples/${name}.trace.json
 const SHOTS = process.env.SHOTS_DIR || 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
 const summaries = (page: Page) => page.getByTestId('lane-summaries').locator('li').allTextContents();
-const seek = (page: Page, i: number) => page.getByLabel('Event timeline').fill(String(i));
+const seek = (page: Page, i: number) => page.getByLabel('Step timeline').fill(String(i));
 async function load(page: Page, name: string) { await page.getByLabel('Example trace').selectOption(name); }
 // Position relative to the SVG, so page-level layout shifts above it do not count as movement. Measures the object's own
 // rectangle, not its whole group: an access ring drawn around a field (this step's read or write) is not movement.
@@ -38,7 +38,7 @@ test('empty list, then a single node with an alias', async ({ page }) => {
 
 test('inserting in the middle keeps untouched nodes in place and slides later ones right', async ({ page }) => {
   await load(page, '12_linked_list_insert');
-  const n = Number((await page.getByLabel('Event timeline').getAttribute('max')));
+  const n = Number((await page.getByLabel('Step timeline').getAttribute('max')));
   let k = -1;
   for (let i = 0; i <= n && k < 0; i++) { await seek(page, i); if ((await summaries(page)).some((s) => /1.*→ 2.*→ 3.*→ 4/.test(s))) k = i; }
   expect(k).toBeGreaterThan(0);
@@ -56,7 +56,7 @@ test('inserting in the middle keeps untouched nodes in place and slides later on
 
 test('changed and new nodes are marked, then settle', async ({ page }) => {
   await load(page, '12_linked_list_insert');
-  const n = Number(await page.getByLabel('Event timeline').getAttribute('max'));
+  const n = Number(await page.getByLabel('Step timeline').getAttribute('max'));
   let sawEnter = false, sawChanged = false;
   for (let i = 1; i <= n; i++) { await seek(page, i); await page.waitForTimeout(60); sawEnter ||= (await page.locator('.vnode .enter').count()) > 0; sawChanged ||= (await page.locator('.vnode .changed').count()) > 0; }
   expect(sawEnter && sawChanged).toBe(true);
@@ -124,7 +124,7 @@ test('desktop and phone, dark and light, no page-level sideways scroll', async (
 test('full page screenshot while stepping', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await load(page, '12_linked_list_insert');
-  const n = Number(await page.getByLabel('Event timeline').getAttribute('max'));
+  const n = Number(await page.getByLabel('Step timeline').getAttribute('max'));
   await seek(page, Math.floor(n * 0.7)); await page.waitForTimeout(500);
   await page.screenshot({ path: `${SHOTS}/m3-full-1280-dark.png`, fullPage: true });
 });

@@ -120,7 +120,7 @@ int main() {
 1. Click the card **C++ use after free**. The **Findings** tab opens by itself: `Memory used after it was freed (read
    of 4 bytes); freed on line 5, allocated on line 4`. It comes from AddressSanitizer, which runs the same program a
    second time, separately from the step-by-step recording.
-2. Press **Next** twice (Event 3 of 5, just after `delete n;`). "What this step did" says `Node o1 was freed (delete).
+2. Press **Next** twice (Step 3 of 5, just after `delete n;`). "What this step did" says `Node o1 was freed (delete).
    Pointers to it are now dangling`, and the diagram marks the node `(freed)` while `n` still points at it. The next
    line reads through that dangling pointer.
 

@@ -26,7 +26,7 @@ test('export, then open the file offline: replay works, nothing leaves the page'
   await expect(p.getByTestId('share-notice')).toContainText('Anyone who gets the file can read all of it');
   await expect(p.getByLabel('Example trace')).toHaveCount(0);
   await expect(p.getByRole('button', { name: 'Export session (.html)' })).toHaveCount(0);
-  await expect(p.getByText('Event 1 of', { exact: false })).toBeVisible();
+  await expect(p.getByText('Step 1 of', { exact: false })).toBeVisible();
   await p.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(p.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
   await expect(p.getByTestId('structure-svg')).toBeVisible();

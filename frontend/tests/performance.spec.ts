@@ -12,7 +12,7 @@ test('run the 1,800 event example end to end, then step through it', async ({ pa
   await page.getByLabel('Time limit').selectOption('10');
   const t0 = Date.now();
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of 1806/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Step 1 of 1806/)).toBeVisible({ timeout: 20000 });
   const clickToReplayMs = Date.now() - t0;
   await expect(page.locator('.run-status')).toContainText('Recorded run: ok');
   const info = await page.getByTestId('run-info').innerText(), stats = await page.getByTestId('load-stats').innerText();
@@ -32,11 +32,11 @@ test('breakpoint lookup and watch signatures stay fast on a 10,000 event recordi
   const t = JSON.parse(readFileSync(new URL('../public/examples/05_alias.trace.json', import.meta.url), 'utf8'));
   const e = t.events.at(-1); t.events = Array.from({ length: 10000 }, (_, step) => ({ ...e, step, event: 'line', line: 1 + (step % 3) })); t.limits.events = 10000;
   await page.locator('input[type=file]').setInputFiles({ name: 'big.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(t)) });
-  await expect(page.getByText('Event 1 of 10000', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 1 of 10000', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Breakpoint on line 2' }).click();    // 3,333 stops
   const t1 = Date.now();
   await page.getByRole('button', { name: 'Next breakpoint' }).click();
-  await expect(page.getByText('Event 2 of 10000', { exact: true })).toBeVisible();
+  await expect(page.getByText('Step 2 of 10000', { exact: true })).toBeVisible();
   const jumpMs = Date.now() - t1, t2 = Date.now();
   await page.getByRole('tab', { name: 'Watch' }).click(); await page.getByLabel('Watch expression').fill('a'); await page.getByRole('button', { name: 'Add watch' }).click();
   await expect(page.getByTestId('watch-value')).toBeVisible();

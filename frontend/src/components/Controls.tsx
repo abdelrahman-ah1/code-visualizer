@@ -22,12 +22,12 @@ export function Controls({ playback: p, count, stops = [], events = [] }: { play
     </span>}
     <button onClick={p.prevBreak} disabled={prevStop(stops, p.index) === undefined} aria-label="Previous breakpoint" title="Jump to the previous recorded stop on a breakpoint line">◂ Break</button>
     <button onClick={p.nextBreak} disabled={nextStop(stops, p.index) === undefined} aria-label="Next breakpoint" title="Jump to the next recorded stop on a breakpoint line">Break ▸</button>
-  </div><div className="timeline"><label htmlFor="step">{count ? `Event ${p.index + 1} of ${count}` : 'No events'}</label>
-    <input id="step" aria-label="Event timeline" type="range" min="0" max={Math.max(0, count - 1)} value={p.index} disabled={count < 2} onChange={(e) => p.seek(Number(e.target.value))}/>
+  </div><div className="timeline"><label htmlFor="step">{count ? `Step ${p.index + 1} of ${count}` : 'No steps'}</label>
+    <input id="step" aria-label="Step timeline" aria-valuetext={count ? `Step ${p.index + 1} of ${count}` : undefined} type="range" min="0" max={Math.max(0, count - 1)} value={p.index} disabled={count < 2} onChange={(e) => p.seek(Number(e.target.value))}/>
     {marks.length > 0 && count > 1 && <div className="timeline-marks" data-testid="timeline-marks">{marks.map((m) => <button type="button" key={m.index}
-      className={`tl-mark ${m.kind}`} tabIndex={-1} data-kind={m.kind} style={{ left: `${(m.index / (count - 1)) * 100}%` }} title={`Step ${m.index}: ${m.label}`}
-      aria-label={`Jump to step ${m.index}: ${m.label}`} onClick={() => p.seek(m.index)}/>)}</div>}</div>
+      className={`tl-mark ${m.kind}`} tabIndex={-1} data-kind={m.kind} style={{ left: `${(m.index / (count - 1)) * 100}%` }} title={`Step ${m.index + 1}: ${m.label}`}
+      aria-label={`Jump to step ${m.index + 1}: ${m.label}`} onClick={() => p.seek(m.index)}/>)}</div>}</div>
     <label className="speed">Speed<select aria-label="Playback speed" value={p.speed} onChange={(e) => p.setSpeed(Number(e.target.value))}>
-      {[0.5, 1, 2, 4, 8].map((speed) => <option value={speed} key={speed}>{speed} events/s</option>)}</select></label>
+      {[0.5, 1, 2, 4, 8].map((speed) => <option value={speed} key={speed}>{speed} steps/s</option>)}</select></label>
   </section>;
 }

@@ -121,11 +121,11 @@ If scripts are blocked in Windows PowerShell, use `npm.cmd` in place of `npm`, o
 ## First five minutes (from M2)
 
 1. Click **Explore alias example**. The first event is frame entry, not an executed assignment.
-2. Click **Next** until the event says `line · step 3 · line 3`. It says **Before this line executes**. Both `a` and `b` refer to `o1`, whose only item is `1`.
+2. Click **Next** until the timeline says **Step 4 of 5** and the status line says `Line 3`. It says **Before this line executes**. Both `a` and `b` refer to `o1`, whose only item is `1`.
 3. Click **Last**. The same object `o1` now contains `1` and `2`.
 4. Click **Previous**. It goes back to the saved `[1]` state without running Python.
 5. Pick `03 recursion` or `07 cycle` from the example menu. Reference links jump to a heap object, including self-cycles.
-6. Try **Play**, **Pause**, speed changes and the event slider. **Replay** restarts at event 1 after reaching the end. All buttons work with Tab and Enter/Space; the focused slider uses arrow keys.
+6. Try **Play**, **Pause**, speed changes and the step slider. **Replay** restarts at step 1 after reaching the end. All buttons work with Tab and Enter/Space; the focused slider uses arrow keys.
 7. Switch between light and dark mode. Theme is temporary, not saved.
 
 The bundled examples in `public/examples/` are real recordings made by the repository's own tracers with `make_examples.py` (repository root), never hand-edited states. Their embedded runtime (Python, g++ and gdb versions) is displayed as recorded. The menu of examples lives in `src/examples.ts`; a unit test checks it names exactly the files in `public/examples/`.

@@ -6,7 +6,7 @@ test('scalars: predicting x, a right answer and a wrong one, with a running scor
   await page.getByRole('tab', { name: 'Predict' }).click();
   await expect(page.getByTestId('predict-question')).toHaveCount(0);           // off by default
   await page.getByTestId('predict-toggle').click();
-  await page.getByLabel('Event timeline').fill('2');                         // x = 3 is about to run
+  await page.getByLabel('Step timeline').fill('2');                         // x = 3 is about to run
   await expect(page.getByTestId('predict-question')).toHaveText('After line 2 runs, what will x be?');
   await page.getByRole('group', { name: 'Answers' }).getByRole('button', { name: '3', exact: true }).click();
   await expect(page.getByTestId('predict-result')).toContainText('Right!');

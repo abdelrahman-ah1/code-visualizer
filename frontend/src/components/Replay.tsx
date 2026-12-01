@@ -108,7 +108,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
       {help && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts" data-testid="shortcuts">
         <dl>{SHORTCUTS.map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.action}</dd></div>)}</dl>
         <button type="button" className="link-button" onClick={() => setHelp(false)}>Close (Esc)</button></div>}
-      <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>
+      <div className="event-status" role="status">{event ? <><b>Line {event.line}{event.event !== 'line' ? ` · ${event.event}` : ''}</b><span>{eventMeaning(event)}</span>
         {p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}
         {event.exception_type && <span className="warning">{event.exception_type}</span>}
         {event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}

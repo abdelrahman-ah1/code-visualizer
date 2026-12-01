@@ -8,7 +8,7 @@ const upload = (page: import('@playwright/test').Page, name: string, buf: Buffer
 test('open .json.gz, save it again: bytes round-trip exactly; export session still works', async ({ page }) => {
   await page.goto('/');
   await upload(page, 'mine.trace.json.gz', gzipSync(raw));
-  await expect(page.getByText('Event 1 of', { exact: false })).toBeVisible();
+  await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
   await expect(page.locator('.recording-name')).toContainText('mine.trace.json.gz');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recording (.json.gz)' }).click()]);
   expect(dl.suggestedFilename()).toBe('mine.json.gz');
@@ -20,19 +20,19 @@ test('open .json.gz, save it again: bytes round-trip exactly; export session sti
   expect(ex.suggestedFilename()).toBe('mine.session.html');
   // the saved file opens again
   await page.reload(); await upload(page, 'saved.json.gz', readFileSync(`${OUT}/saved.json.gz`));
-  await expect(page.getByText('Event 1 of', { exact: false })).toBeVisible();
+  await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
 });
 test('plain .json still opens, and an example can be saved as .json.gz', async ({ page }) => {
   await page.goto('/');
   await page.locator('input[type=file]').setInputFiles({ name: 'plain.json', mimeType: 'application/json', buffer: raw });
-  await expect(page.getByText('Event 1 of', { exact: false })).toBeVisible();
+  await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recording (.json.gz)' }).click()]);
   expect(dl.suggestedFilename()).toBe('plain.json.gz');
 });
 test('truncated, corrupt and oversized-when-unpacked files are refused and keep the loaded recording', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Example trace').selectOption('05_alias');
-  await expect(page.getByText('Event 1 of', { exact: false })).toBeVisible();
+  await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
   const z = gzipSync(raw);
   await upload(page, 'cut.json.gz', z.subarray(0, z.length - 20));
   await expect(page.getByRole('alert')).toContainText('damaged or incomplete');
@@ -53,7 +53,7 @@ test('browser without Compression Streams: clear message, .json and export still
   await upload(page, 'a.json.gz', gzipSync(raw));
   await expect(page.getByRole('alert')).toContainText('cannot open .gz');
   await page.locator('input[type=file]').setInputFiles({ name: 'plain.json', mimeType: 'application/json', buffer: raw });
-  await expect(page.getByText('Event 1 of', { exact: false })).toBeVisible();
+  await expect(page.getByText('Step 1 of', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save recording (.json.gz)' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export session (.html)' })).toBeVisible();
 });
