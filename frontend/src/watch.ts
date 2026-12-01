@@ -67,22 +67,22 @@ export function resolveWatch(event: TraceEvent, path: WatchPath): Resolved {
 }
 
 function quote(s: string) { return `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`; }
-function scalarText(v: Extract<Value, { kind: 'scalar' }>): string {
-  if (v.value === null) return 'None';
-  if (typeof v.value === 'boolean') return v.value ? 'True' : 'False';
+function scalarText(v: Extract<Value, { kind: 'scalar' }>, nullWord: string): string {
+  if (v.value === null) return nullWord;
+  if (typeof v.value === 'boolean') return nullWord === 'None' ? (v.value ? 'True' : 'False') : String(v.value);
   return v.type === 'str' ? quote(String(v.value)) : String(v.value);
 }
 
-// Short human text for one value, depth-limited. Cycles print as <oN>.
-export function describe(event: TraceEvent, value: Value, depth = 2, seen: Set<string> = new Set()): string {
-  if (value.kind === 'scalar') return scalarText(value);
+// Short human text for one value, depth-limited. Cycles print as <oN>. `nullWord`: 'None' (Python) or 'null' (C++).
+export function describe(event: TraceEvent, value: Value, depth = 2, seen: Set<string> = new Set(), nullWord = 'None'): string {
+  if (value.kind === 'scalar') return scalarText(value, nullWord);
   if (value.kind === 'opaque') return `<${value.type}>`;
   if (value.kind === 'truncated') return '...';
   const node = event.heap[value.id];
   if (!node) return `<${value.id}>`;
   if (seen.has(value.id) || depth < 0) return `<${value.id}>`;
   seen.add(value.id);
-  const part = (v: Value) => describe(event, v, depth - 1, seen);
+  const part = (v: Value) => describe(event, v, depth - 1, seen, nullWord);
   let out: string;
   if (node.items) {
     const shown = node.items.slice(0, 8).map(part);

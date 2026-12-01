@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Trace } from '../types';
 import { usePlayback } from '../usePlayback';
-import { eventMeaning, limitText, outputAt, statusMeaning } from '../replay';
+import { eventMeaning, limitText, nullWordOf, outputAt, statusMeaning } from '../replay';
 import { Controls } from './Controls';
 import { Source } from './Source';
 import { CallStack, Heap } from './Memory';
@@ -51,7 +51,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const found = (trace.diagnostics ?? []).filter((d) => d.severity === 'error').length;
   // Findings opens by itself when the recording has problems; otherwise Heap is open by default.
   const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : 'heap');
-  const nullWord = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None';
+  const nullWord = nullWordOf(trace);
   // A reference link anywhere (Call stack, a return value, the Heap itself) opens the Heap tab and moves focus to the
   // object. Only one tab is mounted at a time, so a plain #heap-o3 link from another tab had nothing to go to.
   const [reveal, setReveal] = useState<string | null>(null);

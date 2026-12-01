@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import type { Trace } from './types';
 import { MAX_BYTES, parseTrace } from './parseTrace';
+import { nullWordOf } from './replay';
 import { Replay } from './components/Replay';
 import { RunPanel } from './components/RunPanel';
 import type { Language, RunInfo } from './components/RunPanel';
@@ -41,7 +42,6 @@ function readDraft(): Draft {
   } catch { /* unreadable draft: start fresh */ }
   return { source: STARTERS.python, stdin: '', language: 'python', edited: false };
 }
-const isCppTrace = (t: Trace) => /g\+\+|gcc|clang|c\+\+/i.test(t.runtime.implementation);
 
 function initial(): { trace: Trace | null; error: string } {
   if (!embedded) return { trace: null, error: '' };
@@ -186,7 +186,7 @@ export function App() {
   const differs = !embedded && trace && ranSource === null && draft.source !== trace.source;
   const copyToEditor = () => {
     if (!trace) return;
-    setDraft((d) => ({ ...d, source: trace.source, language: isCppTrace(trace) ? 'cpp' : 'python', edited: false }));
+    setDraft((d) => ({ ...d, source: trace.source, language: nullWordOf(trace) === 'null' ? 'cpp' : 'python', edited: false }));
     setRanSource(trace.source);
   };
   return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell">

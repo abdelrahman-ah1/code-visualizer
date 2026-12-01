@@ -24,7 +24,7 @@ const MARK_W = (t: string) => t.length * 6.6 + 6;   // the sq-mark font is 10px 
 function cardText(v: Value | null, nullWord: string, note?: string) {
   if (!v) return note ?? '';
   if (v.kind === 'scalar' && v.value === null) return nullWord;
-  return clipText(fmt(v, 8), 8);
+  return clipText(fmt(v, 8, nullWord), 8);
 }
 
 
@@ -70,7 +70,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
   const fit = () => { const el = box.current; if (el) setZ(Math.min(1.5, (el.clientWidth - 12) / totalW, (el.clientHeight - 12) / totalH)); el?.scrollTo({ left: 0, top: 0 }); };
   const { changed } = useMemo(() => changedBetween(prev, event), [prev, event]);
   const linkField = useMemo(() => linkFieldsByType(event.heap), [event]);
-  const summaries = scene.lanes.map((lane) => laneSummary(lane, event, scene));
+  const summaries = scene.lanes.map((lane) => laneSummary(lane, event, scene, nullWord));
   // The elements this step's line touched, at most two of them: a thin ring for a read, a thick one with an arrow for a
   // write, dashed when the tracer only knew the line. The changed-object flash keeps the colour job; the ring is shape.
   const rings = useMemo(() => accessTargets(scene, event), [scene, event]);
@@ -121,8 +121,8 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
   }, [scene.width, scene.height]);
   const renderRecord = (id: string, b: Scene['boxes'][string], node: TraceEvent['heap'][string], tag: string[] | undefined, m: string, chainField?: string) => {
     const g = recGeom(node, chainField), sp = g.split, mainW = REC.mainW, mid = mainW / 2;
-    const fmtData = (v: Value) => (v.kind === 'scalar' && v.value === null ? nullWord : fmt(v, 8));
-    const mainText = sp.main ? fmt(sp.main[1], 8) : '', mainY = sp.rest.length + (sp.moreData ? 1 : 0) === 0 ? g.mainH / 2 + 5 : 22;
+    const fmtData = (v: Value) => (v.kind === 'scalar' && v.value === null ? nullWord : fmt(v, 8, nullWord));
+    const mainText = sp.main ? fmt(sp.main[1], 8, nullWord) : '', mainY = sp.rest.length + (sp.moreData ? 1 : 0) === 0 ? g.mainH / 2 + 5 : 22;
     const drawn = (v: Value) => v.kind === 'ref' && !!scene.boxes[v.id];
     const arrows = linksFrom(id).map((l) => {
       const d = linkPath(l, scene.boxes);
@@ -130,7 +130,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
     });
     return <g key={id} className="vnode" data-testid={`box-${id}`} data-x={b.x} data-y={b.y} style={{ transform: `translate(${b.x}px, ${b.y}px)` }}>
       <title>{`${node.type} ${id}${node.address ? ` at ${node.address}` : ''}${accessClause({ ids: [id] }, event)}: ${Object.entries(node.fields ?? {})
-        .map(([k, v]) => `${k}=${v.kind === 'ref' ? v.id : fmt(v, 20)}`).join(', ')}`}</title>
+        .map(([k, v]) => `${k}=${v.kind === 'ref' ? v.id : fmt(v, 20, nullWord)}`).join(', ')}`}</title>
       {tag && <Tag names={tag}/>}
       <g key={m ? `${m}${event.step}` : 's'} className={m}>
         <rect className={`node-box${node.orphan ? ' orphan' : ''}`} width={b.w} height={g.mainH} rx="10"/>
@@ -158,7 +158,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
     const cut = vertexCutOff(event.heap, id, gs), d = vertexDisplay(node), listFields = gs.edgeFields.get(node.type) ?? [], out = vertexEdges(event.heap, id, gs);
     const via = listFields.map((f) => { const v = node.fields?.[f]; return v?.kind === 'ref' ? `${f} = ${v.id}` : ''; }).filter(Boolean).join(', ');
     const mainY = d.rest.length + (d.more > 0 ? 1 : 0) + (cut > 0 ? 1 : 0) === 0 ? b.h / 2 + 5 : 22;
-    const fv = (v: Value) => (v.kind === 'scalar' && v.value === null ? nullWord : fmt(v, 8));
+    const fv = (v: Value) => (v.kind === 'scalar' && v.value === null ? nullWord : fmt(v, 8, nullWord));
     return <g key={id} className="vnode vertex" data-testid={`box-${id}`} data-x={b.x} data-y={b.y} style={{ transform: `translate(${b.x}px, ${b.y}px)` }}>
       <title>{`${node.type} ${id}${node.address ? ` at ${node.address}` : ''}: ${out.length ? `edges to ${out.join(', ')}` : 'no edges'}${via
         ? ` (neighbour list ${via})` : ''}${cut ? `; ${cut} neighbour-list items not captured` : ''}`}</title>
@@ -166,7 +166,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
       <g key={m ? `${m}${event.step}` : 's'} className={m}>
         <rect className={`node-box vertex-box${node.orphan ? ' orphan' : ''}`} width={b.w} height={b.h} rx="16"/>
         {d.main && <text className="node-main" x={b.w / 2} y={mainY} textAnchor="middle">
-          <title>{`${d.main[0]}: ${String(d.main[1].kind === 'scalar' ? d.main[1].value : '')}`}</title>{clipText(fmt(d.main[1], 8), 8)}</text>}
+          <title>{`${d.main[0]}: ${String(d.main[1].kind === 'scalar' ? d.main[1].value : '')}`}</title>{clipText(fmt(d.main[1], 8, nullWord), 8)}</text>}
         {d.rest.map(([k, v], i) => <text className="node-rest" key={k} x={b.w / 2} y={mainY + 15 + i * REC.line} textAnchor="middle"
           data-testid="data-line">{`${clipText(k, 7)}: ${clipText(fv(v), 7)}`}</text>)}
         {d.more > 0 && <text className="node-rest" x={b.w / 2} y={mainY + 15 + d.rest.length * REC.line} textAnchor="middle">{`+${d.more} more`}</text>}
@@ -298,8 +298,8 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
                 const ring = ringAt(id, i), ringW = ring && ring.mode !== 'read' ? 4.2 : 2.2, ringPad = 1 + ringW / 2;
                 return <g key={i} className="cell"><g key={cm ? `${cm}${event.step}` : 's'} className={cm}>
                   <rect className="cell-box" x={cx(i)} y={cy(i)} width={GEOM.cell} height={GEOM.cell}/>
-                  <text className="cell-value" x={cx(i) + GEOM.cell / 2} y={cy(i) + GEOM.cell / 2 + (oldCell(i, v) ? 9 : 4)} textAnchor="middle">{arrowed ? '•' : fmt(v, 5)}</text>
-                  {oldCell(i, v) && <text className="cell-old" data-testid={`old-cell-${id}-${i}`} x={cx(i) + GEOM.cell / 2} y={cy(i) + 14} textAnchor="middle">{fmt(oldCell(i, v)!, 5)}</text>}</g>
+                  <text className="cell-value" x={cx(i) + GEOM.cell / 2} y={cy(i) + GEOM.cell / 2 + (oldCell(i, v) ? 9 : 4)} textAnchor="middle">{arrowed ? '•' : fmt(v, 5, nullWord)}</text>
+                  {oldCell(i, v) && <text className="cell-old" data-testid={`old-cell-${id}-${i}`} x={cx(i) + GEOM.cell / 2} y={cy(i) + 14} textAnchor="middle">{fmt(oldCell(i, v)!, 5, nullWord)}</text>}</g>
                   {ring && <g className="access" data-testid={`access-ring-${id}-${i}`} data-mode={ring.mode} data-exact={ring.exact ? 'yes' : 'no'}>
                     <rect className={`access-ring${ring.mode !== 'read' ? ' strong' : ''}${ring.exact ? '' : ' guess'}`} x={cx(i) - ringPad} y={cy(i) - ringPad}
                       width={GEOM.cell + ringPad * 2} height={GEOM.cell + ringPad * 2} rx={4} strokeWidth={ringW}/>
