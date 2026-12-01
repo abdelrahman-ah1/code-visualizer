@@ -77,7 +77,7 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light']] as cons
     expect(heapPanel.height).toBeGreaterThan(250);                                   // real contents are visible, not only a heading
     await page.screenshot({ path: `${SHOTS}/final-${w}-${theme}-heap-open.png` });
     const openH = (await box('.structures')).height;
-    await page.getByRole('tab', { name: 'Heap' }).click();                           // click the open tab: closes it
+    await page.getByTestId('details-toggle').click();                                // Hide details
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
     await settle(page); await fits('closed');
     expect((await box('.structures')).height).toBeGreaterThan(openH + 20);          // diagram takes the freed space

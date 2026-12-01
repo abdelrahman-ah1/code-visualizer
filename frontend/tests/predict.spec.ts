@@ -17,11 +17,11 @@ test('scalars: predicting x, a right answer and a wrong one, with a running scor
   await page.getByRole('group', { name: 'Answers' }).getByRole('button').first().click();
   await expect(page.getByTestId('predict-result')).toBeVisible();
   await expect(page.getByTestId('predict-score')).toContainText('of 2');
-  // Closing the details panel (click the open tab) and reopening it keeps predicting on, the score and the answer.
+  // Hiding the details panel and showing it again keeps predicting on, the score and the answer.
   const score = await page.getByTestId('predict-score').textContent();
-  await page.getByRole('tab', { name: 'Predict' }).click();
+  await page.getByRole('button', { name: 'Hide details' }).click();
   await expect(page.getByTestId('predict')).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Predict' }).click();
+  await page.getByRole('button', { name: 'Show details' }).click();
   await expect(page.getByTestId('predict-score')).toHaveText(score!);
   await expect(page.getByTestId('predict-result')).toBeVisible();
   // Switching to another tab and back keeps it too.

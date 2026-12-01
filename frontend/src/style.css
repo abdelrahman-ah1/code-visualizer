@@ -178,7 +178,9 @@ main[data-theme=light] .bp-hit { color:#a01628; }
 .col-left .output { padding:10px 14px; }
 .col-left .output h2 { margin:0 0 6px; }
 .tabs-panel { padding:6px 12px 8px; display:flex; flex-direction:column; min-height:0; }
-.tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:4px; flex:none; }
+.tabs-row { display:flex; align-items:flex-start; gap:6px; margin-bottom:4px; flex:none; }
+.tabs { display:flex; gap:6px; flex-wrap:wrap; }
+.details-toggle { margin-left:auto; flex:none; min-height:30px; padding:2px 10px; font-size:.8rem; }
 .tab { border-radius:7px 7px 0 0; padding:2px 10px; font-size:.8rem; min-height:30px; background:var(--raised); }
 .tab.on { background:var(--accent); color:var(--bg); border-color:var(--accent); font-weight:650; }
 .tab .badge { margin-left:6px; background:#c43d4b; color:#fff; border-radius:999px; padding:0 7px; font-size:11px; }
