@@ -123,6 +123,12 @@ keeps no state between requests.
   kept for requests that never reached a tracer, and internal errors never send a traceback to the client.
 - **Cheap responses.** The trace is encoded once with `json.dumps` (FastAPI's default response path was measured at
   about 12 times slower on a 1,806-event trace) and gzip-compressed (about 2% of its size).
+- **Recording from a line** (`start_line` on `POST /api/trace`). Python skips trace events, taking no snapshots, until
+  that line's first `line` event; C++ puts a gdb breakpoint on the line and `continue`s to it (the allocation breakpoints
+  stay on, so blocks made earlier are known), then steps as usual. Frames already running are set up as if they had
+  been recorded, so the recording equals the end of a full one from that step on, except that its first step is a
+  `line` step (`backend/tests/test_start_line.py` checks exactly this). One limit: a C++ block that was already lost
+  before the line was never seen through a typed pointer, so it is drawn as bytes.
 - **Counting runs** (`POST /api/count`, for the growth estimate). The program runs once without recording: Python
   under a small counter (`count_worker.py`, same isolation as the recorder, about 3 million line runs a second), C++
   as a `--coverage` build run natively and read with the matching `gcov`. Only totals per line and per function come

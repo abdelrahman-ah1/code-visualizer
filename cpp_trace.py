@@ -405,13 +405,15 @@ def base_result(source, timeout, max_events, max_output, runtime):
             "limits": {"wall_seconds": timeout, "events": max_events, "output_chars": max_output}}
 
 
-def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
+def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, start_line=None):
     if len(source.encode("utf-8")) > 65536:
         raise ValueError("Source exceeds 64 KiB")
     if len(stdin.encode("utf-8")) > 8192:
         raise ValueError("Input exceeds 8 KiB")
     if not 0.05 <= timeout <= 10 or not 1 <= max_events <= 2000 or not 1 <= max_output <= 65536:
         raise ValueError("Limits out of range")
+    if start_line is not None and not 1 <= start_line <= 100000:
+        raise ValueError("Start line out of range")
     gdb_path, gpp = find_tools()
     runtime = {"implementation": "g++ + gdb", "version": "unavailable"}
     if NATIVE_WINDOWS:
@@ -442,7 +444,8 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
         (root / "prelude.h").write_text(PRELUDE, encoding="utf-8")
         (root / "stdin.txt").write_text(stdin, encoding="utf-8")
         (root / "request.json").write_text(json.dumps({
-            "source_path": str(root / SOURCE_NAME), "max_events": max_events, "max_output": max_output}), encoding="utf-8")
+            "source_path": str(root / SOURCE_NAME), "max_events": max_events, "max_output": max_output,
+            "start_line": start_line}), encoding="utf-8")
 
         # 1. compile for tracing
         t0 = time.perf_counter()
@@ -549,6 +552,14 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
         detail = final.pop("detail", None)
         exit_code = final.pop("exit_code", None)
         signal_name = final.pop("signal", None)
+        not_reached = final.pop("start_not_reached", False)
+        no_code = final.pop("start_no_code", False)
+        if start_line:
+            final["start_line"] = start_line
+        if not_reached:
+            diags.append(diag("runtime", "info", "start-line-not-reached", start_line,
+                              ("Line %d holds no code, so nothing was recorded. Choose a line with a statement." % start_line) if no_code else
+                              ("Line %d never ran, so nothing was recorded. Choose a line the program reaches." % start_line)))
         # Which limit ended the run, in the shared recording field (see TRACE_FORMAT.md "limit_hit").
         status_now = final.get("status")
         if status_now == "trace_limit" and limit_kind == "events":
@@ -586,6 +597,8 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192):
                               if stuck_line else
                               ("Recording stopped at its %.1f second time limit after %d steps, so the capture is incomplete. The steps shown are a valid beginning of the run. Raise the Time limit to record further; this alone does not show whether the program would finish." % (timeout, len(events)))
                               if events else
+                              ("Line %d was not reached within the %.1f second time limit, so nothing was recorded. The program may run longer than that before getting there, or never reach it." % (start_line, timeout))
+                              if start_line else
                               # Zero steps means gdb had not reached the program yet when the limit hit: an endless
                               # loop would have produced steps or the stuck-line message above, so do not suggest one.
                               "Recording stopped at its %.1f second time limit before the first step was recorded, so the capture is incomplete. Starting the recorder can take longer on a slow or busy machine; raise the Time limit to record the run." % timeout))

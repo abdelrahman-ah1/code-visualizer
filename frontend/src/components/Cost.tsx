@@ -26,6 +26,8 @@ export function Cost({ trace, tree, index, lines, onShowCounts, countsShown }: {
     </div>
     <p className="cost-stats" data-testid="cost-stats">{plural(cost.lines, 'line')} ran · {plural(cost.calls, 'call')} · deepest nesting {cost.maxDepth}
       <span className="cost-sofar"> ({soFar.toLocaleString()} of them before this step)</span></p>
+    {trace.start_line !== undefined && <p className="cost-warn" data-testid="cost-from-line">The recording starts at line {trace.start_line}, so these counts
+      leave out everything that ran before it. Measure growth below runs the whole program.</p>}
     {!trace.complete && <p className="cost-warn" data-testid="cost-partial">The recording stopped early, so these counts cover only the part that was recorded.</p>}
     {notes.map((n) => <p className="cost-note" key={n} data-testid="cost-repeat">{n}</p>)}
     {cost.functions.length > 1 && <table className="cost-table" data-testid="cost-functions">

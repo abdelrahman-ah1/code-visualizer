@@ -109,6 +109,9 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     <b>Recorded run: {trace.status}</b>
     <span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}
       {found > 0 && trace.status === 'ok' ? ' This only says the recording finished. It does not mean the program is correct.' : ''}</span>
+    {trace.start_line !== undefined && <span data-testid="start-note">{trace.events.length
+      ? `Recording starts at line ${trace.start_line}: everything before it ran without being recorded, and the first step shows the state it left.`
+      : `Line ${trace.start_line} never ran, so nothing was recorded.`}</span>}
     <Info label="About replay" testId="info-replay">Replay reads saved states only. It does not run code or undo the original program's side effects. A complete
       capture does not guarantee a complete heap.</Info>
     <small>{trace.runtime.implementation} {trace.runtime.version}{trace.error ? ` · ${trace.error.type}${trace.error.line ? ` on line ${trace.error.line}` : ''}` : ''}</small></div>

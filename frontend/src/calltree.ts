@@ -24,6 +24,7 @@ export interface CallNode {
   children: number[];
   key: string;                 // function plus argument values: equal keys are the same call made again
   repeatOf?: number;           // the first node with the same key, when this call repeats it
+  before?: boolean;            // already running when the recording began (start_line): its arguments were not recorded
   x: number;                   // slot (leaf columns) for the layout
 }
 
@@ -53,10 +54,13 @@ export function buildCallTree(events: readonly TraceEvent[]): CallTree {
   const pending = new Map<number, string>();   // an exception seen in an activation and not (yet) caught there
   const open = (e: TraceEvent, i: number, depth: number) => {
     const frames = userFrames(e), frame = frames[depth], innermost = depth === frames.length - 1;
-    const args = depth > 0 && innermost ? callArgs(e) : [], key = keyOf(frame.function, args);
+    // Only a call event records a call's arguments. A frame met at any other event was already running (a recording
+    // that starts partway); its locals by then are not its arguments, so none are shown and it is no one's repeat.
+    const before = depth > 0 && !(innermost && e.event === 'call');
+    const args = depth > 0 && !before ? callArgs(e) : [], key = keyOf(frame.function, args);
     const node: CallNode = { id: nodes.length, parent: stack.length ? stack[stack.length - 1] : null, depth, fn: frame.function,
-      args, start: i, children: [], key, x: 0 };
-    if (depth > 0) { const first = firstOf.get(key); if (first === undefined) firstOf.set(key, node.id); else node.repeatOf = first; }
+      args, start: i, children: [], key, x: 0, ...(before ? { before } : {}) };
+    if (depth > 0 && !before) { const first = firstOf.get(key); if (first === undefined) firstOf.set(key, node.id); else node.repeatOf = first; }
     if (node.parent !== null) nodes[node.parent].children.push(node.id);
     nodes.push(node); stack.push(node.id);
   };
@@ -119,6 +123,7 @@ export function stateAt(tree: CallTree, id: number, index: number, path: readonl
 // "main()" (C++). Simple view names an object argument by its type ("a Node") instead of a run-local ID.
 export function callLabel(n: CallNode, events: readonly TraceEvent[], nullWord = 'None', simple = false, max = 14): string {
   if (n.depth === 0) return n.fn === '<module>' ? 'program' : `${n.fn}()`;
+  if (n.before) return `${n.fn}(…)`;
   const arg = (v: Value) => {
     if (simple && v.kind === 'ref') { const t = events[n.start]?.heap[v.id]?.type; return t ? `a ${t}` : 'an object'; }
     return show(v, nullWord, max);

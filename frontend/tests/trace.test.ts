@@ -64,7 +64,13 @@ describe('validation and boundaries', () => {
     ['invalid scalar', (t: any) => { t.events[0].frames[0].locals.a = {kind:'scalar',type:'int',value:{}}; }],
     ['missing output checkpoint', (t: any) => { delete t.events[0].stdout; }],
     ['inconsistent completion', (t: any) => { t.complete = false; }],
+    ['start line that is not a line number', (t: any) => { t.start_line = 0; }],
+    ['start line that is not a whole number', (t: any) => { t.start_line = 2.5; }],
   ])('rejects %s with a path', (_, mutate) => { const t = alias(); mutate(t); expect(() => parseTrace(JSON.stringify(t))).toThrow(/: /); });
+  it('keeps the line a recording starts at', () => {
+    const t = alias(); t.start_line = 3;
+    expect(parseTrace(JSON.stringify(t)).start_line).toBe(3);
+  });
   it('rejects invalid JSON', () => expect(() => parseTrace('{')).toThrow('not valid JSON'));
   it('rejects oversized input', () => expect(() => parseTrace(' '.repeat(20*1024*1024+1))).toThrow('20 MiB'));
   it('does not execute source or output markup', () => {

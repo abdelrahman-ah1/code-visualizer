@@ -37,4 +37,5 @@ export interface Trace {
   stdout?: string; stderr?: string; error?: { type: string; line?: number; column?: number; message?: string };
   resource_limits_applied?: boolean;
   diagnostics?: Diagnostic[]; exit_code?: number; compile_ms?: number; trace_ms?: number;
+  start_line?: number;   // recorded only from the first time this line was about to run (the steps before it ran unrecorded)
 }

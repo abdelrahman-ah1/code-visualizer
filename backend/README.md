@@ -23,10 +23,10 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 |---|---|
 | `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}}` |
 | `GET /api/examples` | `{examples: [{id, title, source, stdin}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/` |
-| `POST /api/trace` with JSON `{source, stdin?, timeout?, max_events?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
+| `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
 
-Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2), `max_events` 1 to 2000 (default 500). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
+Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2), `max_events` 1 to 2000 (default 500), `start_line` 1 to 100000 (default: record from the beginning; with it, recording starts the first time that line is about to run, see `TRACE_FORMAT.md`). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
 
 | Status | `error.code` | When |
 |---|---|---|

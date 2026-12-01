@@ -412,6 +412,10 @@ def run(root):
             side[name] = (root / (name + ".txt")).open("w", encoding="utf-8", errors="surrogatepass", newline="", buffering=1)
 
     access_stream = [None]
+    # Record only from a chosen line: until that line is about to run for the first time, events are skipped (no
+    # snapshot, no budget used); from then on everything is recorded as usual, starting from the full state there.
+    start_line = req.get("start_line")
+    started = [not start_line]
 
     def flush_accesses(step):
         """Accesses are a separate, optional file keyed by step: the event stream is written exactly as before, so a
@@ -440,6 +444,11 @@ def run(root):
                 return None
             if event not in ("line", "call", "return", "exception"):
                 return trace
+            if not started[0]:
+                ACCESS.items.clear()        # accesses before the start belong to no recorded step
+                if event != "line" or frame.f_lineno != start_line:
+                    return trace
+                started[0] = True
             if count >= req["max_events"]:
                 raise TraceLimit("events", req["max_events"])
             flush_accesses(count - 1)   # what the previous line touched; a line event fires before its own line runs
@@ -563,6 +572,11 @@ def run(root):
         final["limit_hit"] = limit_hit
     if error:
         final["error"] = error
+    if start_line:
+        final["start_line"] = start_line
+        if not started[0]:
+            diagnostics.append({"source": "runtime", "severity": "info", "kind": "start-line-not-reached", "line": start_line,
+                                "message": f"Line {start_line} never ran, so nothing was recorded. Choose a line the program reaches."})
     if diagnostics:
         final["diagnostics"] = diagnostics
     (root / "final.json").write_text(json.dumps(final, ensure_ascii=True), encoding="utf-8")

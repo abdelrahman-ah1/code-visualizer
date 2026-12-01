@@ -436,3 +436,4 @@ h2 .info { margin-left:6px; }
 .growth-chart .fit { fill:none; stroke:var(--accent); stroke-width:2; }
 .growth-chart circle { fill:var(--warn); stroke:var(--bg); stroke-width:1; }
 .growth-table-wrap { max-height:220px; overflow:auto; }
+.start-line input { width:5.5em; }

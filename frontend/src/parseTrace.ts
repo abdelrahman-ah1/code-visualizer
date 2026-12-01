@@ -158,6 +158,7 @@ export function parseTrace(raw: string, opts: ParseOptions = {}): Trace {
   if (t.complete !== (t.status === 'ok' || t.status === 'error')) fail('complete', 'inconsistent with run status');
   for (const key of ['stdout', 'stderr']) if (t[key] !== undefined) text(t[key], key);
   optionalBoolean(t, 'resource_limits_applied', 'Trace');
+  if (t.start_line !== undefined) { integer(t.start_line, 'start_line'); if ((t.start_line as number) < 1) fail('start_line', 'must be 1 or more'); }
   if (t.limit_hit !== undefined) {
     const h = record(t.limit_hit, 'limit_hit');
     if (!LIMIT_KINDS.includes(String(h.kind))) fail('limit_hit.kind', 'unknown limit');

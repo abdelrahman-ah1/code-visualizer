@@ -1159,6 +1159,53 @@ def return_value(frame):
     return {"kind": "opaque", "type": name + " (return value not captured)"}
 
 
+def run_to_start_line(line):
+    """Run at full speed, without recording, until `line` is about to run for the first time.
+
+    A breakpoint on the line and `continue`: the allocation breakpoints stay active, so blocks made before the line are
+    still known (and drawn) when recording starts. A throw before the line is remembered, but not recorded. Ends the run
+    with the `start_not_reached` mark when the program finishes, crashes or the line holds no code."""
+    chain = safe_chain()
+    if chain and chain[0].find_sal().line == line:
+        return                                  # already there: main's first line
+    try:
+        bp = gdb.Breakpoint("%s:%d" % (SRC, line), internal=True)
+    except gdb.error:
+        finish("ok", start_not_reached=True, start_no_code=True)
+    number = bp.number
+
+    def hit(ev):
+        try:
+            return any(b.number == number for b in getattr(ev, "breakpoints", ()))
+        except RuntimeError:
+            return False
+
+    while True:
+        ev = resume("continue")
+        if not alive() or not isinstance(ev, gdb.BreakpointEvent) or hit(ev):
+            break
+        try:
+            name = gdb.newest_frame().name()
+        except gdb.error:
+            name = None
+        if name == "__cxa_throw":
+            STATE["throw"] = thrown_type()      # for an uncaught throw's name; the throw itself is before the recording
+    if alive() and isinstance(ev, gdb.BreakpointEvent):
+        bp.delete()
+        return
+    sig = signal_name(ev)
+    if sig is not None and alive():
+        name = STATE["throw"] if sig == "SIGABRT" and STATE["throw"] else sig
+        err = {"type": name}
+        chain = safe_chain()
+        if chain and chain[0].find_sal().line:
+            err["line"] = chain[0].find_sal().line
+        finish("error", error=err, signal=sig, start_not_reached=True)
+    OUT.poll()
+    code = getattr(STATE["exited"], "exit_code", None) if STATE["exited"] is not None else None
+    finish("ok", start_not_reached=True, **({"exit_code": code} if code is not None else {}))
+
+
 # ---------------------------------------------------------------- the run
 def finish(status, **extra):
     OUT.poll() if status != "output_limit" else None
@@ -1274,13 +1321,40 @@ def run():
                 pass
         TRACKING["on"] = True
 
+        start_line = REQ.get("start_line")
+        if start_line:
+            run_to_start_line(start_line)
         chain = safe_chain()
         if not chain:
             finish("worker_error", error={"type": "NoUserFrame"})
         prev, dead = list(reversed(chain)), None
-        emit("call", chain)  # the program is stopped at main's first line, before it runs
-        VISITED[len(chain) - 1] = {chain[0].find_sal().line}
-        ACT[len(chain) - 1] = 1
+        if start_line:
+            # Recording begins here, with the whole state at this point: every frame on the stack is an activation
+            # already in progress, so this first step is a line step, not a call. Each caller is in the middle of its
+            # current line, as it would be had it been recorded from the start; the innermost frame's line is about to run.
+            for i, frame in enumerate(chain):
+                depth = len(chain) - 1 - i
+                ACT[depth] = 1
+                try:
+                    RUN_STATE[depth] = (frame.find_sal().line, frame.pc())
+                except gdb.error:
+                    pass
+                RUN_REVISIT[depth] = False          # the first time the line runs is a first pass; a caller is mid-line,
+                                                    # so a variable its line declares is stored only after the call
+                # Lines above in the same function count as run (a loop header above the start line has set its
+                # variable); a caller's own line has started, the innermost frame's has not.
+                here = frame.find_sal().line
+                try:
+                    top_line = frame.function().line or here
+                except (gdb.error, AttributeError):
+                    top_line = here
+                VISITED[depth] = set(range(min(top_line, here), here + (1 if i else 0)))
+            emit("line", chain)
+        else:
+            emit("call", chain)  # the program is stopped at main's first line, before it runs
+            ACT[len(chain) - 1] = 1
+            RUN_REVISIT[len(chain) - 1] = False   # a first pass, as for every later line: `int r = f();` is unset during f
+        VISITED.setdefault(len(chain) - 1, set()).add(chain[0].find_sal().line)
         ev = None
         while True:
             back = arm_return_stop()
