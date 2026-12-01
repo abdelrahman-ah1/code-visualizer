@@ -60,6 +60,8 @@ npm ci
 npm run dev        # open http://127.0.0.1:5173
 ```
 
+Then follow `docs/DEMO.md`: four short demos (aliasing, a linked list with a breakpoint, your own program with a watch, a C++ memory bug), each with what you should see.
+
 You can also trace a Python file from the command line without any server:
 
 ```sh
@@ -92,6 +94,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 ## Documentation
 
 - `docs/ARCHITECTURE.md`: how the parts fit, the safety model, measured performance and the design decisions
+- `docs/DEMO.md`: four ten-minute demos from a clean checkout, each checked in CI
 - `TRACE_FORMAT.md`: trace event semantics and schema rules (the contract between tracer and UI)
 - `CPP_LIMITS.md`: what C++ support covers and what it does not
 - `backend/README.md`: API, limits and error codes

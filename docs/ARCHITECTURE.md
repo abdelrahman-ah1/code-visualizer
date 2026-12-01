@@ -219,6 +219,7 @@ Replay costs grow with the size of one snapshot, not with the length of the reco
 | Backend | `backend/tests/test_api.py`, `test_token.py` | Request checks, limits, error codes, the token |
 | Viewer logic | `frontend/tests/*.test.ts` (Vitest) | Parsing, layout rules, explanations, watch, prediction, export |
 | Viewer in a browser | `frontend/tests/*.spec.ts` (Playwright) | Real rendering: desktop and phone, both themes, arrows landing on their boxes, keyboard use |
+| Demos | `frontend/tests/demo.spec.ts`, `make_examples.py --check` | `docs/DEMO.md` step by step, and bundled recordings identical to what the tracer records today |
 
 CI (`.github/workflows/ci.yml`) runs all of it on every push. The bundled example recordings are produced by
 `make_examples.py` and checked against the example menu, so the first screen always shows today's tracer output.

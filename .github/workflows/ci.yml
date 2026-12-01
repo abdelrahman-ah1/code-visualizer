@@ -16,6 +16,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv g++-11 g++-14
       - run: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt pytest
       - run: .venv/bin/python -m pytest -q test_trace.py backend/tests
+      # The bundled example recordings must be exactly what today's tracer records (docs/DEMO.md relies on them).
+      - run: .venv/bin/python make_examples.py --check
       # A C++ recording must contain the same steps whichever g++ compiled the program.
       - run: |
           for v in 11 14; do
