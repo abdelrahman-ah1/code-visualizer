@@ -11,7 +11,7 @@ test('active line shows an arrow and tag, and a breakpoint on it stays visible',
   await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel('Example program').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
   for (let i = 0; i < 6; i++) await page.getByRole('button', { name: 'Next', exact: true }).click();
   const active = page.locator('.code-line[aria-current="step"]');
   await expect(active).toHaveCount(1);
@@ -43,11 +43,14 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light']] as cons
     await page.getByLabel('Example program').selectOption({ index: 1 });
     await expect(page.locator('.editor')).toHaveCount(1);
     await page.getByRole('button', { name: 'Run and record' }).click();
-    await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
     await expect(page.locator('.editor')).toHaveCount(0);                            // the editor folds away after a run
     await expect(page.getByRole('button', { name: 'Edit code' })).toBeVisible();
-    if (theme === 'light') await page.getByRole('button', { name: 'Light mode', exact: true }).click();
     await page.waitForFunction(() => { const r = document.querySelector('.replay-root')!.getBoundingClientRect(); return Math.abs(r.top) < 40; });  // the run scrolled here by itself
+    if (theme === 'light') {                                                         // the header button is above the replay: come back after it
+      await page.getByRole('button', { name: 'Light mode', exact: true }).click();
+      await page.locator('.replay-root').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    }
     const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
     const inView = async (sel: string, what: string) => { const b = await box(sel); expect(b.y, what + ' top').toBeGreaterThanOrEqual(-1); expect(b.y + b.height, what + ' bottom').toBeLessThanOrEqual(h + 1); };
     const fits = async (tag: string) => {
@@ -59,7 +62,7 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light']] as cons
     expect(str.width / src.width).toBeGreaterThan(1.8);                              // diagram about twice the code column
     expect(str.width / src.width).toBeLessThan(2.2);
     // Active line stays inside the source viewport for every step.
-    const count = Number((await page.getByText(/Event 1 of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
+    const count = Number((await page.getByText(/Step 1 of (\d+)/).textContent())!.match(/of (\d+)/)![1]);
     for (let i = 0; i < count; i++) {
       const line = await page.locator('.code-line[aria-current="step"]').boundingBox();
       const view = await page.locator('.source').boundingBox();
@@ -77,7 +80,7 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light']] as cons
     expect(heapPanel.height).toBeGreaterThan(250);                                   // real contents are visible, not only a heading
     await page.screenshot({ path: `${SHOTS}/final-${w}-${theme}-heap-open.png` });
     const openH = (await box('.structures')).height;
-    await page.getByRole('tab', { name: 'Heap' }).click();                           // click the open tab: closes it
+    await page.getByTestId('details-toggle').click();                                // Hide details
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
     await settle(page); await fits('closed');
     expect((await box('.structures')).height).toBeGreaterThan(openH + 20);          // diagram takes the freed space
@@ -101,7 +104,7 @@ for (const [w, h] of [[1366, 768], [1920, 1080], [900, 800]] as const) {
     await page.getByLabel('Language').selectOption('cpp');
     await page.getByLabel('Example program').selectOption({ index: 1 });
     await page.getByRole('button', { name: 'Run and record' }).click();
-    await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
     await expect(page.locator('.editor')).toHaveCount(0);
     await page.waitForTimeout(1200);
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -124,7 +127,7 @@ test('combined preview: compact toolbar, same diagram height, details panel exte
   await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel('Example program').selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Run and record' }).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
   await page.waitForTimeout(1200);
   for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Next', exact: true }).click();
   await settle(page);

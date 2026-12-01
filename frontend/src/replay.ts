@@ -1,4 +1,6 @@
 import type { Trace, TraceEvent } from './types';
+// The language's word for a missing value: C++ recordings say null (and true/false), Python ones None (and True/False).
+export const nullWordOf = (t: Trace) => (/g\+\+|gcc|clang|c\+\+/i.test(t.runtime.implementation) ? 'null' : 'None');
 export const clampStep = (index: number, count: number) => Math.max(0, Math.min(Math.trunc(index), Math.max(0, count - 1)));
 // Snapshot checkpoints replace output; replay never appends them.
 export function outputAt(trace: Trace, index: number, stream: 'stdout' | 'stderr') {

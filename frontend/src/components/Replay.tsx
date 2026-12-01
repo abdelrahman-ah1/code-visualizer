@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import type { Trace } from '../types';
 import { usePlayback } from '../usePlayback';
-import { eventMeaning, limitText, outputAt, statusMeaning } from '../replay';
+import { eventMeaning, limitText, nullWordOf, outputAt, statusMeaning } from '../replay';
 import { Controls } from './Controls';
 import { Source } from './Source';
 import { CallStack, Heap } from './Memory';
@@ -30,9 +31,9 @@ const TABS: { id: TabId; label: string }[] = [
 ];
 interface Props {
   simple?: boolean; trace: Trace; breakpoints: ReadonlySet<number>; onToggleBreakpoint: (line: number) => void; watches: string[];
-  onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void
+  onAddWatch: (text: string) => string | null; onRemoveWatch: (text: string) => void; title?: ReactNode; notes?: ReactNode
 }
-export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch }: Props) {
+export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint, watches, onAddWatch, onRemoveWatch, title, notes }: Props) {
   // Built once per trace; stops are recomputed only when the chosen lines change.
   const lineIndex = useMemo(() => buildLineIndex(trace.events), [trace]);
   const stops = useMemo(() => stopIndexes(lineIndex, breakpoints), [lineIndex, breakpoints]);
@@ -56,8 +57,11 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.clearTimeout(t);
   }, [scenes]);
   const lines = useMemo(() => trace.source.split('\n'), [trace.source]);
-  const [tab, setTab] = useState<TabId | 'closed' | null>(null);
-  useEffect(() => setTab(null), [trace]);
+  // The selected tab and whether the details panel is shown are separate: picking a tab only selects it, and the
+  // Hide details button folds the panel away (clicking the open tab used to close it, which tabs never do).
+  const [tab, setTab] = useState<TabId | null>(null), [detailsOpen, setDetailsOpen] = useState(true);
+  useEffect(() => { setTab(null); setDetailsOpen(true); }, [trace]);
+  const pick = (id: TabId) => { setTab(id); setDetailsOpen(true); };
   // Predict's score and answer live here, not in Predict, so closing the details panel does not reset them.
   const [predict, setPredict] = useState<PredictState>(initialPredict);
   useEffect(() => setPredict(initialPredict), [trace]);
@@ -65,19 +69,30 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   const found = (trace.diagnostics ?? []).filter((d) => d.severity === 'error').length;
   // Findings opens by itself when the recording has problems; for a function that calls itself the Call tree opens;
   // otherwise Heap is open by default.
-  const shown: TabId | 'closed' = tab ?? (trace.diagnostics?.length ? 'findings' : recursive ? 'calls' : 'heap');
-  const nullWord = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'null' : 'None';
+  const shown: TabId = tab ?? (trace.diagnostics?.length ? 'findings' : recursive ? 'calls' : 'heap');
+  // Tabs reached with the keyboard move with the arrow keys, Home and End (the selected tab is the only one in the Tab
+  // order). After a click on a tab the arrow keys keep stepping the replay, as after a click on the diagram.
+  const tabKeys = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const el = e.target as HTMLElement, i = TABS.findIndex((t) => `tab-${t.id}` === el.id);
+    if (i < 0 || el.hasAttribute('data-pointer-focus') || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    const n = TABS.length, to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    pick(TABS[to].id);
+    document.getElementById(`tab-${TABS[to].id}`)?.focus();
+  };
+  const nullWord = nullWordOf(trace);
   // A reference link anywhere (Call stack, a return value, the Heap itself) opens the Heap tab and moves focus to the
   // object. Only one tab is mounted at a time, so a plain #heap-o3 link from another tab had nothing to go to.
   const [reveal, setReveal] = useState<string | null>(null);
-  const revealHeap = useCallback((id: string) => { setTab('heap'); setReveal(id); }, []);
+  const revealHeap = useCallback((id: string) => { setTab('heap'); setDetailsOpen(true); setReveal(id); }, []);
   const values = useMemo(() => ({ nullWord, onRef: revealHeap }), [nullWord, revealHeap]);
   useEffect(() => {
-    if (!reveal || shown !== 'heap') return;
+    if (!reveal || shown !== 'heap' || !detailsOpen) return;
     const el = document.getElementById(`heap-${encodeURIComponent(reveal)}`);
     el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'center' });
     setReveal(null);
-  }, [reveal, shown]);
+  }, [reveal, shown, detailsOpen]);
   useEffect(() => trackFocusSource(window), []);
   const prevEvent = p.index > 0 ? trace.events[p.index - 1] : undefined;
   const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines, simple) : null), [prevEvent, event, nullWord, lines, simple]);
@@ -104,7 +119,8 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.removeEventListener('keydown', onKey);
   });
   const atEnd = !trace.events.length || p.index === trace.events.length - 1;
-  return <ValueContext.Provider value={values}><div className="replay-root"><div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
+  return <ValueContext.Provider value={values}><div className="replay-root">{notes && <div className="recording-bar">{notes}</div>}<div className={`run-status ${trace.status === 'ok' && !found ? '' : 'warning'}`}>
+    {title}
     {found > 0 && <b className="overall" data-testid="overall">Problems found: {found} {found === 1 ? 'error' : 'errors'}. See Findings below.</b>}
     <b>Recorded run: {trace.status}</b>
     <span>{limitText(trace.limit_hit) ? `Capture ended early. ${limitText(trace.limit_hit)} ` : `${statusMeaning[trace.status]}. `}{trace.complete ? 'Final record captured.' : 'Incomplete capture.'}
@@ -123,7 +139,7 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
       {help && <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts" data-testid="shortcuts">
         <dl>{SHORTCUTS.map((s) => <div key={s.keys}><dt><kbd>{s.keys}</kbd></dt><dd>{s.action}</dd></div>)}</dl>
         <button type="button" className="link-button" onClick={() => setHelp(false)}>Close (Esc)</button></div>}
-      <div className="event-status" role="status">{event ? <><b>{event.event} · step {event.step} · line {event.line}</b><span>{eventMeaning(event)}</span>
+      <div className="event-status" role="status">{event ? <><b>Line {event.line}{event.event !== 'line' ? ` · ${event.event}` : ''}</b><span>{eventMeaning(event)}</span>
         {p.atBreakpoint && <span className="bp-hit" data-testid="breakpoint-hit">Breakpoint · line {event.line}</span>}
         {event.exception_type && <span className="warning">{event.exception_type}</span>}
         {event.return_value && <span>Recorded return value: <ValueView value={event.return_value}/></span>}
@@ -141,16 +157,19 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
           <pre data-testid={stream}>{outputAt(trace, p.index, stream) || '(empty)'}</pre></div>)}</div>
         </section>
       </div>
-      <div className={`col-right ${shown === 'closed' ? 'closed' : ''}`}>
+      <div className={`col-right ${detailsOpen ? '' : 'closed'}`}>
         {event && <Structures nullWord={nullWord} source={trace.source} onHoverNames={setHoverNames} scene={scenes.get(p.index)} event={event}
           prev={trace.events[p.index - 1]} prevScene={scenes.get(p.index - 1)}/>}
         <section className="panel tabs-panel" aria-label="Details">
-          <div className="tabs" role="tablist" aria-label="Details panels">
-            {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id} aria-controls="tabpanel"
-              className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => setTab(shown === t.id ? 'closed' : t.id)}>{t.label}
+          <div className="tabs-row"><div className="tabs" role="tablist" aria-label="Details panels" onKeyDown={tabKeys}>
+            {TABS.map((t) => <button type="button" role="tab" key={t.id} id={`tab-${t.id}`} aria-selected={shown === t.id}
+              aria-controls={detailsOpen ? 'tabpanel' : undefined} tabIndex={shown === t.id ? 0 : -1}
+              className={`tab ${shown === t.id ? 'on' : ''}`} onClick={() => pick(t.id)}>{t.label}
               {t.id === 'findings' && found > 0 && <span className="badge" aria-label={`${found} ${found === 1 ? 'error' : 'errors'}`}>{found}</span>}</button>)}
           </div>
-          {shown === 'closed' ? <p className="hint">Panel closed. Pick a tab to open it. Click the open tab again to close it.</p>
+          <button type="button" className="details-toggle" aria-expanded={detailsOpen} aria-controls="tabpanel" data-testid="details-toggle"
+            onClick={() => setDetailsOpen((o) => !o)}>{detailsOpen ? 'Hide details' : 'Show details'}</button></div>
+          {!detailsOpen ? <p className="hint">Details hidden. Pick a tab or press Show details.</p>
             : <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}>
             {shown === 'heap' && event && <Heap event={event}/>}
             {shown === 'stack' && event && <CallStack event={event}/>}

@@ -1,0 +1,28 @@
+import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+// The theme follows the system until the reader picks one, the pick is remembered, and the whole page (scrollbars,
+// native controls, overscroll) takes it, not only <main>.
+const scheme = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+
+test('a dark system opens dark; a pick is remembered after reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('main')).toHaveAttribute('data-theme', 'dark');
+  expect(await scheme(page)).toBe('dark');
+  await page.getByRole('button', { name: 'Light mode', exact: true }).click();
+  await expect(page.locator('main')).toHaveAttribute('data-theme', 'light');
+  expect(await scheme(page)).toBe('light');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(241, 245, 246)');
+  await page.reload();
+  await expect(page.locator('main')).toHaveAttribute('data-theme', 'light');
+});
+
+test.describe('light system', () => {
+  test.use({ colorScheme: 'light' });
+  test('opens light, and follows the system while nothing was picked', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('main')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByRole('button', { name: 'Dark mode', exact: true })).toBeVisible();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('main')).toHaveAttribute('data-theme', 'dark');
+  });
+});

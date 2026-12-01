@@ -11,7 +11,7 @@ async function runExample(page: Page, n: number) {
   await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel('Example program').selectOption({ index: n });
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
 }
 test('C++ linked list swap runs and shows the list', async ({ page }) => {
   await page.getByLabel('Language').selectOption('cpp');
@@ -46,7 +46,7 @@ test('compile error is reported, then a good program runs again', async ({ page 
   await page.screenshot({ path: `${SHOTS}/m5-compile-error.png`, fullPage: true });
   await page.getByLabel('Example program').selectOption({ index: 1 });
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
 });
 test('infinite loop times out and the next run still works', async ({ page }) => {
   await page.getByLabel('Language').selectOption('cpp');
@@ -61,7 +61,7 @@ test('file-writing example: each run has its own folder, so one line is counted'
   await page.getByLabel('Language').selectOption('cpp');
   await page.getByLabel('Example program').selectOption({ index: 10 });
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 20000 });
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(page.getByTestId('stdout')).toContainText('lines in notes.txt: 1');
 });
@@ -93,7 +93,7 @@ int main() {
 }
 `);
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 25000 });
   await expect(page.locator('.node-box.orphan')).toHaveCount(0);           // nothing is orphaned at the first step
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(page.locator('.node-box.orphan')).toHaveCount(1);           // "apple": still allocated, nothing points to it
@@ -108,7 +108,7 @@ test('a live block that never had a type is drawn as raw bytes, not invented', a
   await openEditor(page);
   await page.getByLabel('C++ source code').fill('int main() {\n  void* p = new int(5);\n  p = nullptr;\n  return 0;\n}\n');
   await run(page).click();
-  await expect(page.getByText(/Event 1 of \d+/)).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 25000 });
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await expect(page.getByTestId('unreached-heap')).toHaveCount(0);
   await page.screenshot({ path: `${SHOTS}/untyped-block.png`, fullPage: true });

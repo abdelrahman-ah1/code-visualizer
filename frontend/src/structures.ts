@@ -628,10 +628,12 @@ export function sceneCache(trace: Trace): SceneCache {
 }
 
 // Short text for a value inside a box.
-export function fmt(v: Value, max = 9): string {
+// `nullWord` is the language's word for null ('None' or 'null'); it also picks True/False or true/false.
+export function fmt(v: Value, max = 9, nullWord = 'None'): string {
   const clip = (s: string) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
   switch (v.kind) {
-    case 'scalar': return v.value === null ? 'None' : typeof v.value === 'boolean' ? (v.value ? 'True' : 'False') : typeof v.value === 'string' ? clip(JSON.stringify(v.value)) : clip(String(v.value));
+    case 'scalar': return v.value === null ? nullWord : typeof v.value === 'boolean' ? (nullWord === 'None' ? (v.value ? 'True' : 'False') : String(v.value))
+      : typeof v.value === 'string' ? clip(JSON.stringify(v.value)) : clip(String(v.value));
     case 'ref': return `→ ${v.id}`;
     case 'opaque': return v.type.startsWith('uninitialised ') ? 'uninit' : clip(v.type);
     case 'truncated': return '…';
@@ -639,11 +641,11 @@ export function fmt(v: Value, max = 9): string {
 }
 
 // What a list node shows: one main value and up to a few smaller "name: value" lines. The link field is the arrow.
-export function nodeDisplay(node: HeapNode, linkField: string | undefined) {
+export function nodeDisplay(node: HeapNode, linkField: string | undefined, nullWord = 'None') {
   const entries = Object.entries(node.fields ?? {}).filter(([k]) => k !== linkField);
   const mainIndex = Math.max(0, entries.findIndex(([k, v]) => ['value', 'val', 'data', 'key'].includes(k) && v.kind === 'scalar'));
   const main = entries[mainIndex], rest = entries.filter((_, i) => i !== mainIndex);
-  return { main: main ? fmt(main[1]) : '', rest: rest.slice(0, 2).map(([k, v]) => `${k}: ${fmt(v, 7)}`) };
+  return { main: main ? fmt(main[1], 9, nullWord) : '', rest: rest.slice(0, 2).map(([k, v]) => `${k}: ${fmt(v, 7, nullWord)}`) };
 }
 
 // Cell index in an array box to the x centre of that cell.
@@ -776,19 +778,19 @@ export function accessClause(lane: { ids: string[] }, event: TraceEvent): string
 }
 
 // Plain-text version of each lane, for screen readers and for tests: "3 → 2 → 1 → None".
-export function laneSummary(lane: SceneLane, event: TraceEvent, scene: Scene): string {
+export function laneSummary(lane: SceneLane, event: TraceEvent, scene: Scene, nullWord = 'None'): string {
   const heap = event.heap, tag = (id: string) => (scene.tags[id]?.length ? ` (${scene.tags[id].join(', ')})` : '');
   if (lane.kind === 'array') {
     const n = heap[lane.ids[0]], om = arrayOmitted(n);
-    const body = `[${(n.items ?? []).map((v) => fmt(v, 12)).join(', ')}${om ? `, … ${om} more omitted` : ''}]`;
+    const body = `[${(n.items ?? []).map((v) => fmt(v, 12, nullWord)).join(', ')}${om ? `, … ${om} more omitted` : ''}]`;
     const clause = accessClause(lane, event);
     if (STACK_TYPES.includes(n.type)) return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${body} (bottom to top)${clause}`;
     if (QUEUE_TYPES.includes(n.type)) return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${body} (front to back)${clause}`;
     return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${body}${clause}`;
   }
   const linkField = linkFieldsByType(heap).get(lane.type);
-  const parts = lane.ids.map((id) => `${nodeDisplay(heap[id], linkField).main}${tag(id)}`);
-  const end = lane.end === 'null' ? 'None' : lane.end === 'cycle' ? `back to ${nodeDisplay(heap[lane.endTo!], linkField).main}` : lane.end === 'join' ? `joins ${lane.endTo}` : 'end';
+  const parts = lane.ids.map((id) => `${nodeDisplay(heap[id], linkField, nullWord).main}${tag(id)}`);
+  const end = lane.end === 'null' ? nullWord : lane.end === 'cycle' ? `back to ${nodeDisplay(heap[lane.endTo!], linkField, nullWord).main}` : lane.end === 'join' ? `joins ${lane.endTo}` : 'end';
   return `${lane.type} list ${lane.ids[0]}: ${[...parts, end].join(' → ')}${accessClause(lane, event)}`;
 }
 

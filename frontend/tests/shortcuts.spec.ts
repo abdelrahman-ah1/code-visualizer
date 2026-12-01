@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 // UI step 1: keyboard shortcuts drive the replay, but never while typing or using the slider.
 test.beforeEach(async ({ page }) => { await page.goto('/'); });
-const step = (page: import('@playwright/test').Page) => page.getByLabel('Event timeline');
+const step = (page: import('@playwright/test').Page) => page.getByLabel('Step timeline');
 test('arrows, Shift+arrows, Home/End and the help list', async ({ page }) => {
   await page.getByLabel('Example trace').selectOption('03_recursion');
   await page.locator('h1').click();                                   // focus on the page, not a control

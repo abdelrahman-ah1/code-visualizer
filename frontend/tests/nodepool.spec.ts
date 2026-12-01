@@ -11,11 +11,16 @@ const norm = (t: string) => t.replace(/validated in \d+ ms/, 'validated in N ms'
 const upload = (page: Page, name: string, mime: string, buf: Buffer) => page.locator('input[type=file]').setInputFiles({ name, mimeType: mime, buffer: buf });
 async function views(page: Page) {
   const out: string[] = [];
-  await expect(page.getByText(/Event 1 of \d+/).first()).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/).first()).toBeVisible();
   for (const pos of ['First', 'Next', 'Next', 'Next', 'Last']) {
     const b = page.getByRole('button', { name: pos, exact: true }); if (await b.isEnabled()) await b.click();   // First is disabled at event 1
     await page.waitForTimeout(250);
-    out.push(norm(await page.locator('.replay-root').innerText()));
+    // The replay itself, without the recording's name, Save or share and notes, which differ in an exported file, and
+    // without the zoom level: the app shows a note (the editor holds another program) that leaves the diagram less room.
+    out.push(norm(await page.locator('.replay-root').evaluate((r) => {
+      const skip = [...r.querySelectorAll<HTMLElement>('.recording-name, .recording-bar, [data-testid="zoom-level"]')]; skip.forEach((e) => { e.style.display = 'none'; });
+      const text = (r as HTMLElement).innerText; skip.forEach((e) => { e.style.display = ''; }); return text;
+    })));
   }
   return out;
 }
@@ -24,6 +29,7 @@ test('compact save writes node-pool/2, reopens to the same replay, and the plain
   await upload(page, `${EX}.json`, 'application/json', exFile());
   const original = await views(page);
   await page.getByRole('button', { name: 'First', exact: true }).click();
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save compact (.json.gz)' }).click()]);
   expect(dl.suggestedFilename()).toBe(`${EX}.pooled.json.gz`);
   await dl.saveAs(`${OUT}/compact.json.gz`);
@@ -32,6 +38,7 @@ test('compact save writes node-pool/2, reopens to the same replay, and the plain
   expect(packed.length).toBeLessThan(exFile().length);
   await expect(page.getByTestId('export-notice')).toContainText('node-pool format');
   // the original "Save recording" button still writes exactly the text that was loaded
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save recording (.json.gz)' }).click()]);
   await dl2.saveAs(`${OUT}/plain.json.gz`);
   expect(gunzipSync(readFileSync(`${OUT}/plain.json.gz`)).toString('utf8')).toBe(exFile().toString('utf8'));
@@ -43,20 +50,22 @@ test('compact save writes node-pool/2, reopens to the same replay, and the plain
 test('a pooled file opens directly (plain .json and .json.gz), and an old-format file still opens', async ({ page }) => {
   await page.goto('/');
   await upload(page, 'x.json', 'application/json', exFile());
-  await page.getByRole('button', { name: 'Save compact (.json.gz)' }).waitFor();
+  await page.getByRole('button', { name: 'Save or share' }).waitFor();
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save compact (.json.gz)' }).click()]);
   await dl.saveAs(`${OUT}/c2.json.gz`);
   const pooledText = gunzipSync(readFileSync(`${OUT}/c2.json.gz`));
   await page.goto('/'); await upload(page, `${EX}.json`, 'application/json', pooledText);
-  await expect(page.getByText(/Event 1 of \d+/).first()).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/).first()).toBeVisible();
   await page.goto('/'); await upload(page, `${EX}.json.gz`, 'application/gzip', gzipSync(exFile()));
-  await expect(page.getByText(/Event 1 of \d+/).first()).toBeVisible();
+  await expect(page.getByText(/Step 1 of \d+/).first()).toBeVisible();
 });
 test('session export embeds the pooled form, opens offline from disk and replays the same', async ({ page, browser }) => {
   await page.goto('/');
   await upload(page, `${EX}.json`, 'application/json', exFile());
   const original = await views(page);
   await page.getByRole('button', { name: 'First', exact: true }).click();
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export session (.html)' }).click()]);
   await dl.saveAs(`${OUT}/session.html`);
   const html = readFileSync(`${OUT}/session.html`, 'utf8');
@@ -72,7 +81,8 @@ test('session export embeds the pooled form, opens offline from disk and replays
 test('a pooled file with a bad node index is refused with a message and keeps the loaded recording', async ({ page }) => {
   await page.goto('/');
   await upload(page, `${EX}.json`, 'application/json', exFile());
-  await page.getByRole('button', { name: 'Save compact (.json.gz)' }).waitFor();
+  await page.getByRole('button', { name: 'Save or share' }).waitFor();
+  await page.getByRole('button', { name: 'Save or share' }).click();           // the save actions sit in one menu
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save compact (.json.gz)' }).click()]);
   await dl.saveAs(`${OUT}/c3.json.gz`);
   const t = JSON.parse(gunzipSync(readFileSync(`${OUT}/c3.json.gz`)).toString('utf8'));

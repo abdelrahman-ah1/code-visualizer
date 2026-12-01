@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import type { Trace } from '../types';
 import { MAX_WATCHES, changeIndexes, describe, parseWatch, resolveWatch, watchSignatures } from '../watch';
 import { nextStop, prevStop } from '../breakpoints';
+import { nullWordOf } from '../replay';
 
 // One watched expression. The per-trace signature list is computed once (useMemo), so showing
 // the value, "changed here" and the change jumps while stepping are cheap reads.
@@ -18,7 +19,7 @@ const WatchRow = memo(function WatchRow({ trace, text, index, onSeek, onRemove }
   return <li className="watch-row" data-testid="watch-row">
     <div className="watch-head"><span className="watch-name mono">{text}</span>
       <button type="button" className="watch-remove" aria-label={`Remove watch ${text}`} onClick={() => onRemove(text)}>Remove</button></div>
-    <div className={`watch-value ${resolved.ok ? '' : 'muted-state'}`} data-testid="watch-value">{resolved.ok && event ? describe(event, resolved.value) : resolved.ok ? '' : resolved.reason}</div>
+    <div className={`watch-value ${resolved.ok ? '' : 'muted-state'}`} data-testid="watch-value">{resolved.ok && event ? describe(event, resolved.value, 2, new Set(), nullWordOf(trace)) : resolved.ok ? '' : resolved.reason}</div>
     <div className="watch-meta"><span className={changedHere ? 'watch-changed' : 'hint'}>{changedHere ? 'Changed at this step'
       : changes.length ? `Changes at ${changes.length} step${changes.length === 1 ? '' : 's'}` : 'Never changes in this recording'}</span>
       <span className="watch-jump"><button type="button" aria-label={`Previous change of ${text}`} disabled={prev === undefined}
