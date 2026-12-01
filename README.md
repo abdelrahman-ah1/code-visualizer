@@ -88,6 +88,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 | `backend/` | FastAPI app, example programs, backend tests and C++ test programs |
 | `frontend/` | Vite + React 19 + TypeScript replay UI, with unit and browser tests |
 | `fixtures/` | Baseline Python programs with hand-written expected results (the tests' oracle, independent of any recording) |
+| `evaluate.py` | Reruns the technical evaluation in `docs/EVALUATION.md` and prints its tables |
 | `make_examples.py` | Records the viewer's bundled examples into `frontend/public/examples/` (`python3.12 make_examples.py`, add `--cpp` for C++); review the diff before committing |
 | `test_trace.py` | Tests for the baseline fixtures and edge scenarios |
 
@@ -95,6 +96,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 
 - `docs/ARCHITECTURE.md`: how the parts fit, the safety model, measured performance and the design decisions
 - `docs/DEMO.md`: four ten-minute demos from a clean checkout, each checked in CI
+- `docs/EVALUATION.md`: technical evaluation: correctness, the same C++ steps across compilers, limits, recording and replay cost (rerun with `evaluate.py`)
 - `TRACE_FORMAT.md`: trace event semantics and schema rules (the contract between tracer and UI)
 - `CPP_LIMITS.md`: what C++ support covers and what it does not
 - `backend/README.md`: API, limits and error codes
