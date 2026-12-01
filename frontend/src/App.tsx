@@ -64,7 +64,13 @@ export function App() {
     try {
       const t0 = performance.now(), next = parseTrace(raw), ms = performance.now() - t0;
       // A pooled recording is not kept as text (the parsed trace is enough): the plain 1.0 text is rebuilt when someone saves.
-      rawText.current = raw.includes('"encoding":"node-pool/') ? REBUILD_ON_SAVE : raw; setTrace(next); setName(label); setLoaded(id); setRanSource(fromRun ? next.source : null); if (fromRun) { setEditorOpen(false); const go = () => (document.querySelector('.replay-root') ?? document.getElementById('replay'))?.scrollIntoView({ block: 'start' }); setTimeout(go, 150); setTimeout(go, 700); } // after a run, the editor folds away so the replay fits the screen
+      rawText.current = raw.includes('"encoding":"node-pool/') ? REBUILD_ON_SAVE : raw;
+      setTrace(next); setName(label); setLoaded(id); setRanSource(fromRun ? next.source : null);
+      if (fromRun) { // after a run, the editor folds away so the replay fits the screen
+        setEditorOpen(false);
+        const go = () => (document.querySelector('.replay-root') ?? document.getElementById('replay'))?.scrollIntoView({ block: 'start' });
+        setTimeout(go, 150); setTimeout(go, 700);
+      }
       setRunStats(`${next.events.length.toLocaleString()} events validated in ${Math.max(1, Math.round(ms))} ms`);
       if (!fromRun) setBreakpoints(new Set()); // a different program: old line numbers mean nothing
     }
@@ -96,7 +102,12 @@ export function App() {
       if (!response.ok) throw new Error('Missing example');
       const text = await response.text();
       accept(text, `${file}.trace.json`, id);
-      if (intoEditor && id === revision.current) { try { const source = String(JSON.parse(text).source ?? ''); if (source) setDraft((d) => ({ ...d, source, language: file.startsWith('cpp_') ? 'cpp' : 'python' })); } catch { /* the recording still opened */ } }
+      if (intoEditor && id === revision.current) {
+        try {
+          const source = String(JSON.parse(text).source ?? '');
+          if (source) setDraft((d) => ({ ...d, source, language: file.startsWith('cpp_') ? 'cpp' : 'python' }));
+        } catch { /* the recording still opened */ }
+      }
     } catch { if (id === revision.current) { setError('Could not load example. Use npm run dev or import a local JSON file.'); setBusy(false); } }
   }
   // Result of a backend run: same validation path as a file, then scroll the replay into view.
@@ -162,11 +173,50 @@ export function App() {
   }
   const toggleSimple = () => { const next = !simple; setSimple(next); try { localStorage.setItem(DETAIL_KEY, next ? 'simple' : 'full'); } catch { /* not remembered: fine */ } };
   const stale = trace && ranSource !== null && ranSource !== draft.source;
-  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell"><header><div><p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p><h1>Execution, one step at a time.</h1><p className="subtitle">{embedded ? 'An exported recording. It replays offline and never runs code.' : 'Write Python or C++, record a run on this computer, then step through it with breakpoints and watches.'}</p></div><div className="header-buttons"><button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">{simple ? 'Full detail' : 'Simple view'}</button><button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button></div></header>
-    {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined} source={draft.source} stdin={draft.stdin} onSource={(source) => setDraft((d) => ({ ...d, source }))} onStdin={(stdin) => setDraft((d) => ({ ...d, stdin }))} language={draft.language} onLanguage={(language) => setDraft((d) => ({ ...d, language, source: d.source.trim() === '' || d.source === STARTERS[d.language] ? STARTERS[language] : d.source }))} onResult={runResult}/>}
-    {!embedded && <section className="loader" aria-label="Load recording"><label className="file-label">Open trace JSON<input type="file" accept=".json,.gz,application/json,application/gzip" onChange={upload}/></label><label className="example-label">Or explore a fixture<select aria-label="Example trace" value="" onChange={(e) => void example(e.target.value)}><option value="">Choose example...</option>{EXAMPLES.map((file) => <option key={file} value={file}>{file.replaceAll('_', ' ')}</option>)}</select></label><Info label="About recordings">Saved recordings replay without the backend. Local files stay in this browser. Up to 20 MiB unpacked / 10,000 events; .json and .json.gz.</Info></section>}
-    {busy && <p role="status">Reading trace...</p>}{error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
-    <div id="replay">{trace ? <><div className="recording-name">{name}{!embedded && <> <button className="export" onClick={() => void exportSession()}>Export session (.html)</button>{gzipSupported() && <> <button className="export" onClick={() => void saveGz()}>Save recording (.json.gz)</button> <button className="export" onClick={() => void saveCompact()}>Save compact (.json.gz)</button></>}</>}</div>{embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}{!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}{runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}{stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}{notice && <p role="status" data-testid="export-notice">{notice}</p>}<Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint} watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/></> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2><p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
+  return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'}><div className="app-shell">
+    <header>
+      <div>
+        <p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p>
+        <h1>Execution, one step at a time.</h1>
+        <p className="subtitle">{embedded
+          ? 'An exported recording. It replays offline and never runs code.'
+          : 'Write Python or C++, record a run on this computer, then step through it with breakpoints and watches.'}</p>
+      </div>
+      <div className="header-buttons">
+        <button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">
+          {simple ? 'Full detail' : 'Simple view'}</button>
+        <button onClick={() => setDark(!dark)}>{dark ? 'Light mode' : 'Dark mode'}</button>
+      </div>
+    </header>
+    {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined}
+      source={draft.source} stdin={draft.stdin}
+      onSource={(source) => setDraft((d) => ({ ...d, source }))} onStdin={(stdin) => setDraft((d) => ({ ...d, stdin }))}
+      language={draft.language}
+      onLanguage={(language) => setDraft((d) => ({ ...d, language, source: d.source.trim() === '' || d.source === STARTERS[d.language] ? STARTERS[language] : d.source }))}
+      onResult={runResult}/>}
+    {!embedded && <section className="loader" aria-label="Load recording">
+      <label className="file-label">Open trace JSON<input type="file" accept=".json,.gz,application/json,application/gzip" onChange={upload}/></label>
+      <label className="example-label">Or explore a fixture<select aria-label="Example trace" value="" onChange={(e) => void example(e.target.value)}>
+        <option value="">Choose example...</option>
+        {EXAMPLES.map((file) => <option key={file} value={file}>{file.replaceAll('_', ' ')}</option>)}
+      </select></label>
+      <Info label="About recordings">Saved recordings replay without the backend. Local files stay in this browser. Up to 20 MiB unpacked / 10,000 events; .json and .json.gz.</Info>
+    </section>}
+    {busy && <p role="status">Reading trace...</p>}
+    {error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
+    <div id="replay">{trace ? <>
+      <div className="recording-name">{name}{!embedded && <> <button className="export" onClick={() => void exportSession()}>Export session (.html)</button>
+        {gzipSupported() && <> <button className="export" onClick={() => void saveGz()}>Save recording (.json.gz)</button> <button className="export"
+          onClick={() => void saveCompact()}>Save compact (.json.gz)</button></>}</>}</div>
+      {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
+      {!embedded && <p className="hint">Exports include your code, every value and the output. <Info label="About exports">{SHARE_NOTICE}</Info></p>}
+      {runStats && <p className="hint" data-testid="load-stats">{runStats}.</p>}
+      {stale && <p className="warning" data-testid="stale-note">The editor has changed since this recording. Press Run and record to update it.</p>}
+      {notice && <p role="status" data-testid="export-notice">{notice}</p>}
+      <Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint}
+        watches={watches} onAddWatch={addWatch} onRemoveWatch={removeWatch}/>
+    </> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2>
+      <p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
       <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>
         <span className="card-lang">{c.file.startsWith('cpp_') ? 'C++' : 'Python'}</span><b>{c.title}</b><span>{c.what}</span></button>)}</div>
       <p className="hint">Or write your own program above and press Run and record.</p></section>}</div>
