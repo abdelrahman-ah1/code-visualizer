@@ -1,0 +1,4275 @@
+{
+ "schema_version": "codeviz.trace/1.0",
+ "runtime": {
+  "implementation": "cpython",
+  "version": "3.12.3"
+ },
+ "source": "def make_sorted(n):\n    return list(range(0, 2 * n, 2))\n\n\ndef binary_search(items, target):\n    lo, hi = 0, len(items) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if items[mid] == target:\n            return mid\n        if items[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n\n\nitems = make_sorted(16)\nprint(binary_search(items, -1))\n",
+ "limits": {
+  "wall_seconds": 2.0,
+  "events": 500,
+  "output_chars": 8192
+ },
+ "events": [
+  {
+   "step": 0,
+   "event": "call",
+   "line": 1,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 1,
+     "locals": {}
+    }
+   ],
+   "heap": {},
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 1,
+   "event": "line",
+   "line": 1,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 1,
+     "locals": {}
+    }
+   ],
+   "heap": {},
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 2,
+   "event": "line",
+   "line": 5,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 5,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      }
+     }
+    }
+   ],
+   "heap": {},
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 3,
+   "event": "line",
+   "line": 18,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 18,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      }
+     }
+    }
+   ],
+   "heap": {},
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 4,
+   "event": "call",
+   "line": 1,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 18,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "make_sorted",
+     "line": 1,
+     "locals": {
+      "n": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      }
+     }
+    }
+   ],
+   "heap": {},
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 5,
+   "event": "line",
+   "line": 2,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 18,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "make_sorted",
+     "line": 2,
+     "locals": {
+      "n": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      }
+     }
+    }
+   ],
+   "heap": {},
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 6,
+   "event": "return",
+   "line": 2,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 18,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "make_sorted",
+     "line": 2,
+     "locals": {
+      "n": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "return_value": {
+    "kind": "ref",
+    "id": "o1"
+   }
+  },
+  {
+   "step": 7,
+   "event": "line",
+   "line": 19,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 8,
+   "event": "call",
+   "line": 5,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 5,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 9,
+   "event": "line",
+   "line": 6,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 6,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 10,
+   "event": "line",
+   "line": 7,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 7,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 15
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 11,
+   "event": "line",
+   "line": 8,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 8,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 15
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 12,
+   "event": "line",
+   "line": 9,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 9,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 15
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 7
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 9,
+     "cell": 7
+    }
+   ]
+  },
+  {
+   "step": 13,
+   "event": "line",
+   "line": 11,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 11,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 15
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 7
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 11,
+     "cell": 7
+    }
+   ]
+  },
+  {
+   "step": 14,
+   "event": "line",
+   "line": 14,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 14,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 15
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 7
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 15,
+   "event": "line",
+   "line": 7,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 7,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 7
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 16,
+   "event": "line",
+   "line": 8,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 8,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 7
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 17,
+   "event": "line",
+   "line": 9,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 9,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 3
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 9,
+     "cell": 3
+    }
+   ]
+  },
+  {
+   "step": 18,
+   "event": "line",
+   "line": 11,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 11,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 3
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 11,
+     "cell": 3
+    }
+   ]
+  },
+  {
+   "step": 19,
+   "event": "line",
+   "line": 14,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 14,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 3
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 20,
+   "event": "line",
+   "line": 7,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 7,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 3
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 21,
+   "event": "line",
+   "line": 8,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 8,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 3
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 22,
+   "event": "line",
+   "line": 9,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 9,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 9,
+     "cell": 1
+    }
+   ]
+  },
+  {
+   "step": 23,
+   "event": "line",
+   "line": 11,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 11,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 11,
+     "cell": 1
+    }
+   ]
+  },
+  {
+   "step": 24,
+   "event": "line",
+   "line": 14,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 14,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 25,
+   "event": "line",
+   "line": 7,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 7,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 26,
+   "event": "line",
+   "line": 8,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 8,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 1
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 27,
+   "event": "line",
+   "line": 9,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 9,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 9,
+     "cell": 0
+    }
+   ]
+  },
+  {
+   "step": 28,
+   "event": "line",
+   "line": 11,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 11,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "accesses": [
+    {
+     "id": "o1",
+     "mode": "read",
+     "line": 11,
+     "cell": 0
+    }
+   ]
+  },
+  {
+   "step": 29,
+   "event": "line",
+   "line": 14,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 14,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 30,
+   "event": "line",
+   "line": 7,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 7,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 31,
+   "event": "line",
+   "line": 15,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 15,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": []
+  },
+  {
+   "step": 32,
+   "event": "return",
+   "line": 15,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    },
+    {
+     "depth": 1,
+     "function": "binary_search",
+     "line": 15,
+     "locals": {
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      },
+      "target": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "lo": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      "hi": {
+       "kind": "scalar",
+       "type": "int",
+       "value": -1
+      },
+      "mid": {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "",
+   "stderr": "",
+   "truncated": [],
+   "return_value": {
+    "kind": "scalar",
+    "type": "int",
+    "value": -1
+   }
+  },
+  {
+   "step": 33,
+   "event": "return",
+   "line": 19,
+   "frames": [
+    {
+     "depth": 0,
+     "function": "<module>",
+     "line": 19,
+     "locals": {
+      "make_sorted": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "binary_search": {
+       "kind": "opaque",
+       "type": "function"
+      },
+      "items": {
+       "kind": "ref",
+       "id": "o1"
+      }
+     }
+    }
+   ],
+   "heap": {
+    "o1": {
+     "type": "list",
+     "items": [
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 0
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 4
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 6
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 8
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 10
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 14
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 16
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 18
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 20
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 22
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 24
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 26
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 28
+      },
+      {
+       "kind": "scalar",
+       "type": "int",
+       "value": 30
+      }
+     ],
+     "length": 16
+    }
+   },
+   "stdout": "-1\n",
+   "stderr": "",
+   "truncated": [],
+   "return_value": {
+    "kind": "scalar",
+    "type": "NoneType",
+    "value": null
+   }
+  }
+ ],
+ "status": "ok",
+ "complete": true,
+ "stdout": "-1\n",
+ "stderr": "",
+ "resource_limits_applied": true
+}

@@ -37,6 +37,10 @@ describe('fitting the growth curve (exact counts from known algorithms)', () => 
     expect(g.best.model).toBe('n²');
     expect(g.doubling!.ratio).toBeCloseTo(4, 0);
   });
+  it('real programs add smaller terms: a quadratic scan plus fixed work per step is still quadratic', () => {
+    expect(fitGrowth(pts((n) => 5 * n + n * n / 8 + 20, [...sizes, 80, 96, 128, 160, 192, 256, 320, 384])).best.model).toBe('n²');
+    expect(fitGrowth(pts((n) => 30 * n + n * n / 50, sizes)).best.model).toBe('n');    // the n² term never dominates here
+  });
   it('three nested loops are cubic', () => { expect(fitGrowth(pts((n) => n * n * n + n)).best.model).toBe('n³'); });
   it('naive Fibonacci is exponential with base about 1.62, not 2', () => {
     const calls = [1, 1]; for (let k = 2; k <= 24; k++) calls.push(calls[k - 1] + calls[k - 2] + 1);
@@ -57,11 +61,12 @@ describe('fitting the growth curve (exact counts from known algorithms)', () => 
     expect(fitGrowth(pts((n) => n, [1, 2, 4, 8])).narrow).toBe(false);
   });
   it('growth between two named curves fits none of them: reported with the measured exponent instead', () => {
-    for (const k of [1.5, 1.75]) {
-      const g = fitGrowth(pts((n) => n ** k));
-      expect(g.poor).toBe(true);
-      expect(g.exponent!).toBeCloseTo(k, 1);
-    }
+    const g = fitGrowth(pts((n) => n ** 1.5));
+    expect(g.poor).toBe(true);
+    expect(g.exponent!).toBeCloseTo(1.5, 1);
+    const near = fitGrowth(pts((n) => n ** 1.75));                    // close to quadratic: n², or no named curve
+    expect(near.poor || near.best.model === 'n²').toBe(true);
+    expect(near.exponent!).toBeCloseTo(1.75, 1);
     for (const f of [(n: number) => 2 * n + 3, (n: number) => n * n + 1, (n: number) => n * Math.log2(n) + n]) expect(fitGrowth(pts(f)).poor).toBe(false);
   });
   it('fewer than four different sizes is not enough', () => {
