@@ -37,7 +37,7 @@ class WindowsGuard(unittest.TestCase):
         p = subprocess.run([sys.executable, "-W", "ignore", "-c", SCRIPT], cwd=ROOT, capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr[-800:])
         out = json.loads(p.stdout.split("RESULT", 1)[1])
-        self.assertEqual(out["cpp"], {"available": False, "gpp": False, "gdb": False, "unsupported_platform": True})
+        self.assertEqual(out["cpp"], {"available": False, "gpp": False, "gdb": False, "gcov": False, "unsupported_platform": True})
         self.assertEqual(out["ok"][0], "ok")
         self.assertEqual(out["error"][0], "error")
         self.assertEqual(out["timeout"], "timeout")
