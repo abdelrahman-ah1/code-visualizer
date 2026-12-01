@@ -88,7 +88,7 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 - `CPP_LIMITS.md`: what C++ support covers and what it does not
 - `backend/README.md`: API, limits and error codes
 - `frontend/README.md`: frontend setup and design
-- `HAND_CHECKS.md`: the baseline programs and the states to predict by hand
+- `docs/HAND_CHECKS.md`: the baseline programs and the states to predict by hand
 - `WSL_SETUP.md`: running C++ on Windows
-- `TEST_REPORT*.md`, `WALKTHROUGH*.md`, `frontend/PERF_REPORT.md`: per-milestone evidence and walkthroughs
+- `docs/`: per-milestone test reports and file-by-file walkthroughs (`docs/frontend/` for the M2 to M4 interface, including `PERF_REPORT.md`)
 - `plan.md`: roadmap. `agent.md`: guide for coding agents.

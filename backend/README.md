@@ -47,5 +47,5 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, a
 ```sh
 python -m unittest                                    # all Python tests (M1 + backend)
 python -m unittest discover -s backend/tests -t .     # backend only
-python backend/bench.py                               # backend timings (see frontend/PERF_REPORT.md)
+python backend/bench.py                               # backend timings (see docs/frontend/PERF_REPORT.md)
 ```

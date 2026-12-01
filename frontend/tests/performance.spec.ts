@@ -1,5 +1,5 @@
 // M4 performance checks in real Chrome with the real backend. They print measurements (so the
-// numbers can be copied into PERF_REPORT.md) and fail only on generous ceilings, because CI
+// numbers can be copied into docs/frontend/PERF_REPORT.md) and fail only on generous ceilings, because CI
 // machines differ. The ceilings catch a regression of 10x, not 10%.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';

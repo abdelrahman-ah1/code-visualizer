@@ -117,7 +117,7 @@ Estimates are at ~2 hours/day and are planning estimates, not commitments. Each 
 - Dev tools: **Antigravity, Cursor, Copilot**, guided by `agent.md` in the repo root. Keep `agent.md` and this plan consistent when either changes.
 - Code lands in the repo as **small, well-commented packs** — each pack is a few focused files you can open in Cursor.
 - Every pack ships with a **short walkthrough** explaining each file, because the goal is to understand every file in the repo, not just have it work.
-- Upload packs to the repo via GitHub's **Add file → Upload files**, commit to `main`.
+- Packs land on a branch and reach `main` through a pull request once CI passes (backend and C++ tests, type check, unit and browser tests). The first packs were uploaded through GitHub's **Add file → Upload files** straight to `main`; that is no longer the route.
 - README is maintained as a CV/portfolio piece: what it does, the architecture, how to run it.
 
 ## 8. Open questions
@@ -141,4 +141,5 @@ Resolved since the last revision: the C++ backend question — answered in §5 (
 | Nov 23, 2026 | `TRACE_FORMAT.md` adopted as the source of truth for the trace contract |
 | Nov 23, 2026 | `agent.md` created as the coding-agent guide; keep it consistent with this plan |
 | Nov 24, 2026 | M2, M3, M3.5 and M4 marked done after laptop testing; next up is M5 (C++ via g++ + gdb) |
-| Nov 25, 2026 | M5 and M6 pushed and marked done; M6 stability is hysteresis (not a freeze) and graphs are drawn only for unshared same-type neighbour lists, see WALKTHROUGH_M6.md and TEST_REPORT_M6.md; next up is M7 |
+| Nov 25, 2026 | M5 and M6 pushed and marked done; M6 stability is hysteresis (not a freeze) and graphs are drawn only for unshared same-type neighbour lists, see docs/WALKTHROUGH_M6.md and docs/TEST_REPORT_M6.md; next up is M7 |
+| Dec 1, 2026 | Working style (§7): changes go through branches and pull requests with CI, not web uploads to `main`. Milestone reports and walkthroughs moved to `docs/` |
