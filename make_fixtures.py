@@ -14,6 +14,7 @@ CASES = [
     ("08_stdout_input", "name = input()\nprint('Hello', name)\n", {"status": "ok", "stdin": "Ada\n", "final": {"name": "Ada"}, "stdout": "Hello Ada\n"}),
     ("09_exception", "x = 5\ny = 0\nanswer = x / y\n", {"status": "error", "error": "ZeroDivisionError", "exception_line": 3, "at_exception": {"x": 5, "y": 0}, "absent": "answer"}),
     ("10_timeout", "import time\nx = 1\ntime.sleep(5)\nx = 2\n", {"status": "timeout", "timeout": 0.5, "last": {"x": 1}, "last_line": 3}),
+    ("16_access_marks", "rows = [[1, 2], [3, 4]]\ntotal = 0\nfor r in rows:\n    total += r[1]\nrows[0][0] = 9\nprint(total)\n", {"status": "ok", "final": {"rows": [[9, 2], [3, 4]], "total": 6}}),
 ]
 for name, source, expected in CASES:
     (ROOT / "fixtures" / f"{name}.py").write_text(source, encoding="utf-8")
