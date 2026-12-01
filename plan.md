@@ -4,7 +4,7 @@ An interactive web platform that takes unmodified source code (Python, C++) and 
 
 - Repo: `github.com/abdelrahman-ah1/code-visualizer` (public since Nov 23, 2026)
 - Pace: ~2 hours/day, no deadline
-- Status: Milestones 1 to 6 done (tracer pack, replay interface, structures view, offline export, local backend/editor, C++ via g++ + gdb, graphs and stable layout; all on `main`). Next: M7
+- Status: Milestones 1 to 7 done (tracer pack, replay interface, structures view, offline export, local backend/editor, C++ via g++ + gdb, graphs and stable layout, design docs + reproducible demos + technical evaluation; all on `main`). Next: M8 is gated (§6)
 - Updated Nov 24, 2026: M2, M3, M3.5 and M4 marked done after laptop testing.
 - Revised Nov 24, 2026: applied the 9-point review (repo visibility, TypeScript, trace contract reference, softened performance claims, milestone acceptance criteria, updated open questions)
 
@@ -107,8 +107,9 @@ Estimates are at ~2 hours/day and are planning estimates, not commitments. Each 
   - Done means: a narrow, documented C++ subset traces into the same contract, with unsupported behavior reported rather than faked.
 - [x] **M6 — Graphs and trees + stable layout** *(~3 weeks)*: graph and tree rendering with layout that stays stable across steps (incremental Sugiyama/force-directed).
   - Done means: graphs and trees render with identity, cycles, and disconnected nodes correct, positions stable across steps, and the layout method chosen and profiled before any heavy dependency is added.
-- [ ] **M7 — Graduation / release**: MSA learner study (evaluation), README, architecture docs, reproducible demos. The repo is already public; release readiness is a separate gate.
+- [x] **M7 — Graduation / release** *(done Dec 1, 2026)*: evaluation, README, architecture docs, reproducible demos. The repo is already public; release readiness is a separate gate. The planned learner study was replaced by a technical evaluation (decisions log, Dec 1, 2026).
   - Done means: evaluation materials and results exist, the README explains the design, and demos run reproducibly from a clean checkout.
+  - Met by: `docs/EVALUATION.md` (rerun with `evaluate.py`); the README's design summary and `docs/ARCHITECTURE.md`; `docs/DEMO.md`, performed in CI by `frontend/tests/demo.spec.ts`, with `make_examples.py --check` proving the bundled recordings match today's tracer.
 - [ ] **M8 — Java tracer (placeholder, gated)**: a Java tracer emitting the same trace JSON.
   - Gate: start only after M7, and only if Java is confirmed to be in the graduation scope. Structure and estimate to be defined when the gate opens.
 
@@ -143,3 +144,4 @@ Resolved since the last revision: the C++ backend question — answered in §5 (
 | Nov 24, 2026 | M2, M3, M3.5 and M4 marked done after laptop testing; next up is M5 (C++ via g++ + gdb) |
 | Nov 25, 2026 | M5 and M6 pushed and marked done; M6 stability is hysteresis (not a freeze) and graphs are drawn only for unshared same-type neighbour lists, see docs/WALKTHROUGH_M6.md and docs/TEST_REPORT_M6.md; next up is M7 |
 | Dec 1, 2026 | Working style (§7): changes go through branches and pull requests with CI, not web uploads to `main`. Milestone reports and walkthroughs moved to `docs/` |
+| Dec 1, 2026 | M7 marked done. Its evaluation is a technical one (correctness against hand-written expectations, the same C++ steps across g++ 11 to 14, every limit, recording and replay cost; `docs/EVALUATION.md`) in place of a learner study, chosen by the owner; no study with learners was run, so learning effect is not measured. Design in `docs/ARCHITECTURE.md`, demos in `docs/DEMO.md`, both checked in CI. Next: M8 (gated) |

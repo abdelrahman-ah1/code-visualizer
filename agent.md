@@ -138,9 +138,9 @@ Start only after M1 through M4 are solid and the user chooses to proceed. Compil
 
 Add graphs before trees. Test identity, cycles, disconnected nodes and position stability through changes. Choose and profile layout methods before adding a heavy dependency.
 
-### M7: graduation and release
+### M7: graduation and release (done)
 
-Prepare evaluation, learner-study materials if approved, a clear README, architecture documentation and reproducible demos. Advisor requirements, study participation and hosting are unresolved decisions. Do not invent approval or start recruiting people. The repo is already public; release readiness is a separate gate. Java is later work.
+Done Dec 1, 2026. The README's design summary and `docs/ARCHITECTURE.md` explain the design; `docs/DEMO.md` gives demos that CI performs (`frontend/tests/demo.spec.ts`, `make_examples.py --check`); `docs/EVALUATION.md` (rerun with `evaluate.py`) is the evaluation. The owner chose a technical evaluation in place of a learner study, so no study with learners was run; do not describe the evaluation as measuring learning. Keep these documents current when behaviour changes: a changed demo needs its test changed, and changed performance claims need new measurements. Hosting remains an unresolved decision; release readiness is a separate gate. Java is later work.
 
 ## Coding and testing workflow
 
