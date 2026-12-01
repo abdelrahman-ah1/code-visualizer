@@ -68,7 +68,7 @@ To run all tests: `npm test` (unit), and `npm run test:ui` (Chrome; it starts bo
 - Each structure keeps its own row, so a list does not jump around while you step. Inserting in the middle slides the later nodes right.
 - Empty and single-node lists, cycles (a curved arrow back), two lists that share a tail, nested lists and cut-off arrays (a dashed `...` cell) are all handled.
 - Dark and light mode, desktop and phone layout. On a narrow screen the diagram scrolls sideways inside its own panel.
-- Five new bundled examples (11 to 15) with their Python in `frontend/programs/`. They were recorded by the repo's own `trace_capture.py` (Python 3.10.12 here, which M1 supports).
+- Five new bundled examples (11 to 15) with their Python in `frontend/programs/`. They are recorded by the repo's own `trace_capture.py` (see `make_examples.py`).
 - The trace format and the M1 files are untouched.
 
 ## Add this pack to the repo
@@ -128,7 +128,7 @@ If scripts are blocked in Windows PowerShell, use `npm.cmd` in place of `npm`, o
 6. Try **Play**, **Pause**, speed changes and the event slider. **Replay** restarts at event 1 after reaching the end. All buttons work with Tab and Enter/Space; the focused slider uses arrow keys.
 7. Switch between light and dark mode. Theme is temporary, not saved.
 
-The ten bundled examples are exact copies of the repository's saved traces at the source commit recorded in TEST_REPORT.md. They are not newly generated or invented states. Their embedded runtime is displayed as recorded.
+The bundled examples in `public/examples/` are real recordings made by the repository's own tracers with `make_examples.py` (repository root), never hand-edited states. Their embedded runtime (Python, g++ and gdb versions) is displayed as recorded. The menu of examples lives in `src/examples.ts`; a unit test checks it names exactly the files in `public/examples/`.
 
 ## Import your own M1 recording
 
@@ -146,7 +146,7 @@ py -3.12 -m unittest -v
 py -3.12 trace_capture.py fixtures/05_alias.py -o my-alias.trace.json
 ```
 
-Use one platform's commands, not both. Choose an unused output filename. The tests should say `OK`; note that the existing M1 suite regenerates the root `examples` files. Review those diffs before committing. In the browser, **Open trace JSON** and select the resulting JSON. The file stays in the browser; nothing uploads it.
+Use one platform's commands, not both. Choose an unused output filename. The tests should say `OK`; they do not rewrite any committed file. To re-record the bundled examples instead, run `python3.12 make_examples.py` and review the diff before committing. In the browser, **Open trace JSON** and select the resulting JSON. The file stays in the browser; nothing uploads it.
 
 ## Checks
 

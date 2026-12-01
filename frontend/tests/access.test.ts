@@ -6,7 +6,7 @@ import { ACCESS_RINGS, accessClause, accessTargets, buildScenes, laneSummary } f
 import type { Scene, SceneLane } from '../src/structures';
 import type { TraceEvent } from '../src/types';
 
-const trace = parseTrace(readFileSync(new URL('../../examples/16_access_marks.trace.json', import.meta.url), 'utf8'));
+const trace = parseTrace(readFileSync(new URL('../public/examples/16_access_marks.trace.json', import.meta.url), 'utf8'));
 const scenes = buildScenes(trace);
 const step = (n: number) => trace.events[n];
 const arrayLane = (n: number) => scenes[n].lanes.find((l) => l.kind === 'array')!;

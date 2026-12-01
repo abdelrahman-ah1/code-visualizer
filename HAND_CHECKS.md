@@ -1,6 +1,6 @@
 # Ten hand-checkable programs
 
-Read the source, predict the state, then inspect `examples/NN_name.trace.json`.
+Read the source, predict the state, then inspect `frontend/public/examples/NN_name.trace.json` (or open that example in the viewer).
 `line N` means **before line N executes**. The final module `return` captures completed top-level assignments. IDs below are described symbolically; never assume a specific `o1` number.
 
 ## 01. Scalar updates
