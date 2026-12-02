@@ -35,6 +35,11 @@ function value(x: unknown, p: string, heap: Record<string, unknown>) {
     case 'ref':
       text(v.id, `${p}.id`);
       if (!Object.hasOwn(heap, v.id)) fail(p, `missing heap reference ${v.id}`);
+      if (v.cell !== undefined) {
+        integer(v.cell, `${p}.cell`);
+        if ((v.cell as number) < 0) fail(`${p}.cell`, 'must be 0 or more');
+        if (!Array.isArray((heap[v.id as string] as { items?: unknown }).items)) fail(`${p}.cell`, 'points into an object without items');
+      }
       break;
     case 'opaque': case 'truncated': text(v.type, `${p}.type`); break;
     default: fail(p, 'unknown value kind');

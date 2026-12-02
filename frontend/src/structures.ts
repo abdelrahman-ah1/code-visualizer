@@ -18,6 +18,7 @@ export interface Box {
 }
 // An arrow from one box (and, for arrays, one cell) to another drawn box.
 export interface Link { from: string; cell?: number; to: string; port?: { x: number; y: number };
+  at?: { x: number; y: number };   // the arrow ends here (target box coordinates): the top of one cell, for a pointer into an array
   // M6 graph edges: a finished path (in the source box's coordinates), whether the line has a head at both ends
   // (the two vertices point at each other), and a multiplicity label when the same edge is stored more than once.
   d?: string; both?: boolean; label?: string; mid?: { x: number; y: number } }
@@ -603,21 +604,22 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     }
   } else state.gaOrigin = undefined;
   const links: Link[] = [];
+  const atOf = (v: Value) => (v.kind === 'ref' && v.cell !== undefined && boxes[v.id]?.kind === 'array' && !boxes[v.id].matrix ? { at: cellTop(boxes[v.id], v.cell) } : {});
   // Pointer fields on list nodes other than the chain link (prev, parent, owner ...).
   for (const id of listNodes) {
     const f = field(id), g = geomOf.get(id)!;
-    Object.entries(heap[id].fields ?? {}).forEach(([k, v]) => { const port = recPort(g, k); if (k !== f && v.kind === 'ref' && boxes[v.id] && port) links.push({ from: id, to: v.id, port }); });
+    Object.entries(heap[id].fields ?? {}).forEach(([k, v]) => { const port = recPort(g, k); if (k !== f && v.kind === 'ref' && boxes[v.id] && port) links.push({ from: id, to: v.id, port, ...atOf(v) }); });
   }
   cardIds.forEach((id) => { const g = geomOf.get(id); if (!g) return;
-    Object.entries(heap[id].fields ?? {}).forEach(([k, v]) => { const port = recPort(g, k); if (v.kind === 'ref' && boxes[v.id] && port) links.push({ from: id, to: v.id, port }); }); });
+    Object.entries(heap[id].fields ?? {}).forEach(([k, v]) => { const port = recPort(g, k); if (v.kind === 'ref' && boxes[v.id] && port) links.push({ from: id, to: v.id, port, ...atOf(v) }); }); });
   cardIds.forEach((id) => geomOf.has(id) ? null : cardRows(heap[id]).forEach((r, i) => {
-    if (r.value?.kind === 'ref' && boxes[r.value.id]) links.push({ from: id, cell: i, to: r.value.id, port: { x: CARD.w - 10, y: portY(i) } });
+    if (r.value?.kind === 'ref' && boxes[r.value.id]) links.push({ from: id, cell: i, to: r.value.id, port: { x: CARD.w - 10, y: portY(i) }, ...atOf(r.value) });
   }));
   for (const id of listNodes) { const s = succ(id); if (s !== null && boxes[id] && boxes[s]) links.push({ from: id, to: s }); }
   for (const id of ids) {
     const n = heap[id];
     if (!isArray(n) || !boxes[id]) continue;
-    n.items!.forEach((v, cell) => { if (v.kind === 'ref' && boxes[v.id]) links.push({ from: id, cell, to: v.id }); });
+    n.items!.forEach((v, cell) => { if (v.kind === 'ref' && boxes[v.id]) links.push({ from: id, cell, to: v.id, ...atOf(v) }); });
   }
 
   const tags: Record<string, string[]> = {}, nulls: string[] = [];
@@ -625,12 +627,12 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     const label = f.depth === 0 ? name : `${f.function}:${name}`;
     const col = v.kind === 'ref' ? gs.collapsed.get(v.id) : undefined;
     if (col && boxes[col.owner]) (tags[col.owner] ??= []).push(`${label} (${col.field} list)`);
-    else if (v.kind === 'ref' && boxes[v.id]) (tags[v.id] ??= []).push(label);
+    else if (v.kind === 'ref' && boxes[v.id] && v.cell === undefined) (tags[v.id] ??= []).push(label);   // a pointer into one cell draws its arrow to that cell instead
     else if (v.kind === 'scalar' && v.value === null && !nulls.includes(label)) nulls.push(label);
   }
   for (const l of links) if (vertexSet.has(l.to) && !vertexSet.has(l.from)) { const d = pointerToVertex(l, boxes); if (d) l.d = d; }   // M6: clean curves into vertices
   // route=false: layout state only, arrows get routed when the scene is shown
-  const routed = route ? routeLinks(links.filter((l) => !l.d), boxes, width, tags) : { maxX: 0, maxY: 0, needs: new Map<number, number>() };
+  const routed = route ? routeLinks(links.filter((l) => !l.d && !l.at), boxes, width, tags) : { maxX: 0, maxY: 0, needs: new Map<number, number>() };
   if (!extra && routed.needs.size) return buildScene(event, state, routed.needs);   // lay out again with room for the channels
   width = Math.max(width, routed.maxX);
   const undrawn: { id: string; type: string }[] = []; // every captured object now has a box
@@ -713,6 +715,9 @@ export function nodeDisplay(node: HeapNode, linkField: string | undefined, nullW
 export const cellCentre = (cell: number) => cell * GEOM.cell + GEOM.cell / 2;
 // Where an arrow leaves a cell strip for one cell, in box coordinates. A stack is a vertical column
 // (cell 0 at the bottom), so its arrows leave from the right edge at that cell's height.
+// The top centre of one cell (the side of a stack's cell), where a pointer into the array lands.
+export const cellTop = (b: { w: number; h: number; stack?: boolean }, cell: number): { x: number; y: number } =>
+  b.stack ? { x: b.w, y: b.h - cell * GEOM.cell - GEOM.cell / 2 } : { x: cellCentre(cell), y: 0 };
 const cellAnchor = (b: { w: number; h: number; stack?: boolean }, cell: number, below = 0): { x: number; y: number } =>
   b.stack ? { x: b.w, y: b.h - cell * GEOM.cell - GEOM.cell / 2 } : { x: cellCentre(cell), y: b.h + below };
 
@@ -726,6 +731,17 @@ export function linkPath(link: Link, boxes: Record<string, Box>): string | null 
 function basePath(link: Link, boxes: Record<string, Box>): string | null {
   const a = boxes[link.from], b = boxes[link.to];
   if (!a || !b) return null;
+  if (link.at) {                                   // into one cell: out of the source, down onto the top of that cell
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const sx = link.port ? link.port.x : a.kind === 'array' ? cellAnchor(a, link.cell ?? 0).x : a.w - POCKET, sy = link.port ? link.port.y : cellAnchor(a, link.cell ?? 0).y;
+    const tx = dx + link.at.x;
+    if (!b.stack && dy + b.h < sy) {                 // the array is above the source: come up into the cell's bottom edge
+      const ty = dy + b.h + 2;
+      return `M ${sx} ${sy} C ${sx + 40} ${sy}, ${tx} ${ty + 50}, ${tx} ${ty}`;
+    }
+    const ty = dy + link.at.y - 2;
+    return `M ${sx} ${sy} C ${sx + 40} ${sy}, ${tx} ${ty - 50}, ${tx} ${ty}`;
+  }
   if (a.kind === 'card' || b.kind === 'card' || link.port) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const sx = link.port ? link.port.x : a.kind === 'array' ? cellAnchor(a, link.cell ?? 0).x + (a.stack ? 0 : 14) : a.w - POCKET, sy = link.port ? link.port.y : cellAnchor(a, link.cell ?? 0).y;
@@ -866,7 +882,10 @@ export function laneSummary(lane: SceneLane, event: TraceEvent, scene: Scene, nu
   if (lane.kind === 'array') {
     const n = heap[lane.ids[0]], om = arrayOmitted(n);
     const body = `[${(n.items ?? []).map((v) => fmt(v, 12, nullWord)).join(', ')}${om ? `, … ${om} more omitted` : ''}]`;
-    const clause = accessClause(lane, event);
+    // Variables that point at one cell of this array (C++ int* p = &a[3]): "p at cell 3".
+    const into = event.frames.flatMap((f) => Object.entries(f.locals).filter(([, v]) => v.kind === 'ref' && v.id === lane.ids[0] && v.cell !== undefined)
+      .map(([k, v]) => `${f.depth === 0 ? k : `${f.function}:${k}`} at cell ${(v as { cell: number }).cell}`));
+    const clause = (into.length ? ` (${into.join(', ')})` : '') + accessClause(lane, event);
     if (STACK_TYPES.includes(n.type)) return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${body} (bottom to top)${clause}`;
     if (QUEUE_TYPES.includes(n.type)) return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${body} (front to back)${clause}`;
     return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${body}${clause}`;

@@ -38,6 +38,9 @@ function Pointer({ name, value, x, y, drawn, nullWord, strip }: { name: string; 
 }
 
 const ORPHAN_HINT = 'Not reachable through the captured roots at this step: no captured local, global, file-level static or top-level function-static leads to this block, directly or through other blocks. It is still allocated, so this is not a leak report. Statics in nested blocks or lambdas, thread-locals, registers and unmanaged buffers are not captured.';
+// One arrow per source point and target point: two fields of one object may point at the same array (its start and one
+// of its cells), so the target alone does not tell arrows apart.
+const linkKey = (l: Link) => `${l.cell ?? 'n'}>${l.to}${l.port ? `p${l.port.x},${l.port.y}` : ''}${l.at ? `@${l.at.x},${l.at.y}` : ''}`;
 export const Structures = memo(function Structures({ scene, event, prev, prevScene, nullWord = 'None', source = '', onHoverNames }: {
   scene: Scene; event: TraceEvent; prev?: TraceEvent; prevScene?: Scene; nullWord?: string; source?: string; onHoverNames?: (names: string[]) => void
 }) {
@@ -126,7 +129,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
     const drawn = (v: Value) => v.kind === 'ref' && !!scene.boxes[v.id];
     const arrows = linksFrom(id).map((l) => {
       const d = linkPath(l, scene.boxes);
-      return d && <path key={`${l.cell ?? 'n'}>${l.to}${l.port ? 'p' : ''}`} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
+      return d && <path key={linkKey(l)} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
     });
     return <g key={id} className="vnode" data-testid={`box-${id}`} data-x={b.x} data-y={b.y} style={{ transform: `translate(${b.x}px, ${b.y}px)` }}>
       <title>{`${node.type} ${id}${node.address ? ` at ${node.address}` : ''}${accessClause({ ids: [id] }, event)}: ${Object.entries(node.fields ?? {})
@@ -269,7 +272,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
             </g>
             {linksFrom(id).map((l) => {
               const d = linkPath(l, scene.boxes);
-              return d && <path key={`${l.cell}>${l.to}`} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
+              return d && <path key={linkKey(l)} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
             })}
           </g>;
         })}
@@ -277,7 +280,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
           const box = scene.boxes[id], node = event.heap[id], tag = scene.tags[id], m = mark(id);
           const arrows = linksFrom(id).map((l) => {
             const d = linkPath(l, scene.boxes);
-            return d && <path key={`${l.cell ?? 'n'}>${l.to}${l.port ? 'p' : ''}`} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
+            return d && <path key={linkKey(l)} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
           });
           if (lane.kind === 'array' && box.matrix) {
             // A 2D array as one grid (structures.ts, matrixSpec): row r is the row array box.matrix.rows[r]. The rows have no

@@ -338,6 +338,8 @@ class Encoder:
         self.seen = set()      # block starts some traversed pointer pointed at, before orphan recovery
         self.node_count = 0
         self.returned = None
+        self.deferred = []     # pointers into the stack, resolved once this snapshot's arrays are known (into_array)
+        self.arrays = []       # (start, count, element size, element type, node id) of every array node drawn
         out = []
         for depth, (name, line, bindings) in enumerate(frames):
             local = {}
@@ -352,11 +354,56 @@ class Encoder:
             out.append({"depth": depth, "function": name, "line": line, "locals": local})
         if ret is not None:
             self.returned = ret()  # encoded now so any object it points to lands in this snapshot's heap
-        while self.queue:
-            nid, val, info, depth = self.queue.pop(0)
-            self.expand(nid, val, info, depth)
+        while self.queue or self.deferred:
+            while self.queue:
+                nid, val, info, depth = self.queue.pop(0)
+                self.expand(nid, val, info, depth)
+            self.resolve_deferred()
         self.recover_orphans()
         return out
+
+    def array_at(self, addr, target):
+        """(node id, cell) of a drawn array whose cell `addr` is, with `target` as its element type; None otherwise."""
+        et = str(target.unqualified())
+        for start, n, size, elem, nid in self.arrays:
+            if elem == et and size and start <= addr < start + n * size and (addr - start) % size == 0 and "items" in self.heap.get(nid, {}):
+                return nid, (addr - start) // size
+        return None
+
+    def resolve_deferred(self):
+        """A pointer into the stack points at a cell of a local array (int* p = &a[3]): a ref to the array with that cell.
+        Otherwise it points at a lone object, drawn as its own box as before."""
+        pending, self.deferred = self.deferred, []
+        for ref, addr, target, tname, depth in pending:
+            hit = self.array_at(addr, target)
+            if hit:
+                ref.update(id=hit[0], cell=hit[1])
+                continue
+            try:
+                r = self.pointee(addr, gdb.Value(addr).cast(target.pointer()).dereference(), tname, depth, ptr_target=target)
+            except (gdb.error, gdb.MemoryError, RuntimeError):
+                r = {"kind": "opaque", "type": tname}
+            ref.clear()
+            ref.update(r)
+
+    def into_array(self, addr, target, tname, depth):
+        """A pointer to a plain value inside an array: a ref to the whole array plus the cell, so the arrow ends on that
+        cell (`cell` in TRACE_FORMAT.md) instead of on a separate one-value box, or a second array starting mid-block.
+        Heap: from the allocation table, when the pointer is not at the block's start. Stack: deferred until the
+        snapshot's arrays are known. Elements that are structs have boxes of their own and keep pointing at those."""
+        size = target.sizeof
+        if not size:
+            return None
+        if MAPS.kind(addr) == "stack":
+            ref = {"kind": "ref", "id": None}
+            self.deferred.append((ref, addr, target, tname, depth))
+            return ref
+        rec = ALLOCS.find(addr)
+        if rec is None or rec["freed"] or addr == rec["start"] or (addr - rec["start"]) % size or rec["size"] < 2 * size:
+            return None
+        base = gdb.Value(rec["start"]).cast(target.pointer())
+        r = self.pointee(rec["start"], base.dereference(), tname, depth, ptr_target=target)
+        return dict(r, cell=(addr - rec["start"]) // size) if r.get("kind") == "ref" else None
 
     def raw_block(self, rec):
         """A live block no typed pointer was ever seen at: shown as its raw bytes. No type is guessed."""
@@ -653,6 +700,10 @@ class Encoder:
                     addr, target = int(v.cast(gdb.lookup_type("unsigned long"))), dyn.target().strip_typedefs()
             except (gdb.error, RuntimeError):
                 pass
+        if tcode in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_FLT, gdb.TYPE_CODE_BOOL, gdb.TYPE_CODE_CHAR, gdb.TYPE_CODE_ENUM, gdb.TYPE_CODE_PTR):
+            inside = self.into_array(addr, target, tname, depth)
+            if inside is not None:
+                return inside
         return self.pointee(addr, v.dereference(), tname, depth, ptr_target=target)
 
     def freed(self, rec, addr, target, tname):
@@ -808,11 +859,13 @@ class Encoder:
                     if "items" in self.truncated:
                         self.truncated.remove("items")
                 return
-            if base_name in LIB_VALUES and self.library_value(node, val, t, tname, base_name, depth):
+            if base_name in LIB_VALUES and self.library_value(node, val, t, tname, base_name, depth, nid):
                 return
             if info["count"]:                              # new T[n] / malloc(n * sizeof(T))
                 node["type"], node["element_type"] = "array", tname
                 n = info["count"]
+                if val.address is not None:
+                    self.arrays.append((int(val.address), n, t.sizeof, str(t.unqualified()), nid))
                 node["length"] = n
                 items = []
                 base = val.address
@@ -825,6 +878,9 @@ class Encoder:
             elif code == gdb.TYPE_CODE_ARRAY:
                 lo, hi = t.range()
                 n = hi - lo + 1
+                if val.address is not None:
+                    et = t.target().strip_typedefs()
+                    self.arrays.append((int(val.address), n, et.sizeof, str(et.unqualified()), nid))
                 node["type"], node["element_type"] = "array", str(t.target().unqualified())
                 node["length"] = n
                 node["items"] = [self.value(val[lo + i], depth) for i in range(min(n, MAX_ITEMS))]
@@ -852,7 +908,7 @@ class Encoder:
             node.pop("fields", None)
             node.pop("items", None)
 
-    def library_value(self, node, val, t, tname, base, depth):
+    def library_value(self, node, val, t, tname, base, depth, nid=None):
         """std::array, pair, tuple, bitset, optional and variant: small value types, read from their libstdc++ layout or
         printer. True when the node was filled; False leaves it to the generic path (drawn opaque, as before)."""
         self.own(val)
@@ -862,6 +918,9 @@ class Encoder:
                 et = elems.type.strip_typedefs()
                 n = et.range()[1] - et.range()[0] + 1 if et.code == gdb.TYPE_CODE_ARRAY else 0
                 node["type"], node["element_type"], node["length"] = "std::array", first_template_arg(tname[len(base) + 1:-1]), n
+                if n and elems.address is not None:
+                    et0 = et.target().strip_typedefs()
+                    self.arrays.append((int(elems.address), n, et0.sizeof, str(et0.unqualified()), nid))
                 node["items"] = [self.value(elems[i], depth) for i in range(min(n, MAX_ITEMS))]
                 if n > MAX_ITEMS:
                     node["truncated"] = True

@@ -17,7 +17,7 @@ export function show(v: Value | undefined, nullWord = 'None', max = 24): string 
   if (!v) return '?';
   let s: string;
   switch (v.kind) {
-    case 'ref': return v.id;
+    case 'ref': return v.cell !== undefined ? `${v.id}[${v.cell}]` : v.id;
     case 'opaque': return v.type.startsWith('uninitialised ') ? 'uninitialised' : `${v.type} (opaque)`;
     case 'truncated': return `${v.type} (omitted)`;
     case 'scalar':
@@ -86,15 +86,17 @@ function describeVar(name: string, before: Value | undefined, after: Value | und
     return others.length ? `the same ${t} as ${join(others)}` : `${prev.heap[id] ? article(t) : 'a new'} ${t}`;
   };
   const was = (v: Value) => (v.kind === 'ref' ? N.val(v, prev, 24, name) : N.val(v, prev));
+  // A pointer into an array (C++ int* p = &a[3]) points at one cell of it, not at the whole array.
+  const refWords = (v: Extract<Value, { kind: 'ref' }>) => (v.cell !== undefined ? `points to cell ${v.cell} of ${target(v.id)}` : `refers to ${target(v.id)}`);
   if (before === undefined && after) {
     if (after.kind === 'opaque' && /^(function|class|type|builtin_function_or_method|module)$/.test(after.type))
       return { kind: 'new-var', text: `Defined ${after.type === 'type' ? 'class' : after.type === 'module' ? 'module' : 'function'} ${name}${where}` };
     const ids = after.kind === 'ref' ? [after.id] : undefined;
-    return { kind: 'new-var', ids, text: after.kind === 'ref' ? `${name}${where} now refers to ${target(after.id)}` : `${name}${where} = ${N.val(after, cur)}` };
+    return { kind: 'new-var', ids, text: after.kind === 'ref' ? `${name}${where} now ${refWords(after)}` : `${name}${where} = ${N.val(after, cur)}` };
   }
   if (before && after === undefined) return { kind: 'del-var', text: `${name}${where} no longer exists` };
   if (before && after) {
-    if (after.kind === 'ref') return { kind: 'set-var', ids: [after.id], text: `${name}${where} now refers to ${target(after.id)} (was ${was(before)})` };
+    if (after.kind === 'ref') return { kind: 'set-var', ids: [after.id], text: `${name}${where} now ${refWords(after)} (was ${was(before)})` };
     return { kind: 'set-var', text: `${name}${where}: ${was(before)} → ${N.val(after, cur)}` };
   }
   return null;
