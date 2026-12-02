@@ -105,7 +105,8 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
           without being recorded and uses none of the event limit; the first step shows the state at that point. Leave it empty to record
           from the beginning.</Info></label>
     </div>
-    {!collapsed && <CodeEditor value={source} onChange={onSource} onRun={() => void run()} label={`${LANGUAGE_NAMES[language]} source code`}/>}
+    {!collapsed && <CodeEditor value={source} onChange={onSource} onRun={() => void run()} label={`${LANGUAGE_NAMES[language]} source code`}
+      markLine={/^\d+$/.test(startLine.trim()) ? Number(startLine) : null}/>}
     {!collapsed && <details className="stdin"><summary>Program input (stdin){stdin ? ' · set' : ''}</summary>
       <textarea aria-label="Program input" value={stdin} maxLength={8192} rows={2} onChange={(e) => onStdin(e.target.value)} spellCheck={false}/></details>}
     <div className="run-actions">{running ? <button type="button" onClick={cancel}>Cancel</button>

@@ -57,6 +57,8 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
     return () => window.clearTimeout(t);
   }, [scenes]);
   const lines = useMemo(() => trace.source.split('\n'), [trace.source]);
+  // The first recorded step on a line, for "Go to the step" in Findings (none when the recording never reached it).
+  const stepAtLine = useCallback((line: number) => { const i = trace.events.findIndex((e) => e.line === line); return i < 0 ? undefined : i; }, [trace]);
   // The selected tab and whether the details panel is shown are separate: picking a tab only selects it, and the
   // Hide details button folds the panel away (clicking the open tab used to close it, which tabs never do).
   const [tab, setTab] = useState<TabId | null>(null), [detailsOpen, setDetailsOpen] = useState(true);
@@ -184,7 +186,8 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
             {/* Kept mounted while another tab is open, so the score survives switching tabs. */}
             {event && <div hidden={shown !== 'predict'}><Predict events={trace.events} index={p.index} lines={lines} nullWord={nullWord}
               onReveal={() => p.seek(p.index + 1)} state={predict} setState={setPredict}/></div>}
-            {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics}/> : <p className="hint">No findings for this recording.</p>)}
+            {shown === 'findings' && (trace.diagnostics?.length ? <Diagnostics items={trace.diagnostics} lines={lines} stepAtLine={stepAtLine} onSeek={p.seek}/>
+              : <p className="hint">No findings for this recording.</p>)}
           </div>}
         </section>
       </div>

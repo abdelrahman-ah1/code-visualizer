@@ -543,3 +543,79 @@ main:not([data-loaded]) .subtitle { font-size:16px; max-width:640px; line-height
 .output h2 { font-size:14px; }
 @media(forced-colors:active) { .timeline input[type=range] { appearance:auto; -webkit-appearance:auto; } }
 .growth-verdict .growth-model::first-letter { text-transform:uppercase; }
+
+/* Graphite, wide screens (1600px and up, tall enough for the one-screen replay): the designed layout. Three columns,
+   source | diagram | details, so Watch, the call stack and the other tabs sit beside the diagram at full height instead
+   of under it; and the step controls form one bar along the bottom. In the DOM the controls still come first, so the
+   keyboard reaches them first; only their place on screen moves. With details hidden, the tab strip drops under the
+   diagram and the diagram widens into the freed column. Below 1600px the compact layout above applies unchanged. */
+@media(min-width:1600px) and (min-height:700px) {
+  .replay-root { margin-bottom:0; }
+  main[data-loaded] .app-shell { max-width:1840px; }   /* three columns: use the width a wide screen has */
+  .replay-root > .sticky-bar { order:10; position:static; margin:12px 0 0; padding:10px 0 0; border-bottom:0; border-top:1px solid var(--panel-line); }
+  .replay-root > .sticky-bar { display:flex; flex-direction:column; }
+  .replay-root > .sticky-bar .event-status { order:-1; margin:0 0 2px; }   /* what this step is, then the buttons that move it */
+  .replay-grid { grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(340px,.95fr); grid-template-rows:minmax(0,1fr); }
+  .col-right { display:contents; }
+  .col-left { grid-column:1; grid-row:1 / -1; }
+  .col-right .structures { grid-column:2; grid-row:1; }
+  .col-right:not(.closed) .tabs-panel { grid-column:3; grid-row:1; height:auto; margin-bottom:0; min-height:0; }
+  .replay-grid:has(.col-right.closed) { grid-template-columns:minmax(0,1fr) minmax(0,2fr); grid-template-rows:minmax(0,1fr) auto; }
+  .col-right.closed .tabs-panel { grid-column:2; grid-row:2; }
+  .col-right:not(.closed) .tabs-panel .tabs-row { flex-wrap:wrap; }
+}
+
+/* Graphite: Findings (Diagnostics.tsx). One card per finding: kind and source on top, the message as its title, the
+   lines it names quoted from the program (made, freed, used after free), and a button to the step on that line. */
+.diagnostics ul { gap:12px; }
+.diag, .diag.error, .diag.warning { list-style:none; margin:0; padding:14px 16px; color:var(--ink); border:1px solid var(--panel-line); border-left:3px solid var(--muted);
+  border-radius:12px; background:color-mix(in srgb, var(--ink) 3%, transparent); overflow-wrap:anywhere; }
+.diag.error { border-left-color:var(--danger); }
+.diag.warning { border-left-color:var(--caution); }
+.diag-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; font-size:12px; }
+.diag-head b { display:inline-flex; align-items:center; gap:6px; }
+.diag.error .diag-head b { color:var(--danger); }
+.diag.warning .diag-head b { color:var(--warn); }
+.diag-icon { fill:none; stroke:currentColor; stroke-width:1.5; }
+.diag-source, .diag-line { margin-left:0; color:var(--muted); font-size:12px; opacity:1; }
+.diag > p { margin:8px 0 4px; font-size:15px; font-weight:500; line-height:1.45; }
+.diag-lines { list-style:none; margin:10px 0 4px; padding:0; display:grid; gap:2px; }
+.diag-at { display:flex; align-items:center; gap:12px; padding:6px 10px; border-radius:8px; font-size:13px; }
+.diag-at code { font-family:var(--mono); white-space:pre-wrap; }
+.diag-n { flex:none; width:2.2em; text-align:right; font-family:var(--mono); color:var(--muted); }
+.diag-what { margin-left:auto; flex:none; font-size:11px; color:var(--muted); }
+.diag-at.made { background:color-mix(in srgb, var(--accent) 9%, transparent); } .diag-at.made .diag-what, .diag-at.made .diag-n { color:var(--accent); }
+.diag-at.freed { background:color-mix(in srgb, var(--signal) 10%, transparent); } .diag-at.freed .diag-what, .diag-at.freed .diag-n { color:var(--signal-ink); }
+.diag-at.used-after-free, .diag-at.here { background:color-mix(in srgb, var(--danger) 10%, transparent); box-shadow:inset 2px 0 0 var(--danger); }
+.diag-at.used-after-free .diag-what, .diag-at.used-after-free .diag-n, .diag-at.here .diag-what, .diag-at.here .diag-n { color:var(--danger); }
+.diag-go { min-height:36px; padding:4px 12px; font-size:13px; margin-top:8px; }
+
+/* Graphite: the call tree. A legend for its three marks, the same dot-grid canvas as the diagram, and repeated calls
+   dashed in a quiet grey: amber is kept for the call running now and the calls on the stack. */
+.calltree-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+.calltree-legend { margin:0; display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); }
+.calltree-legend span::before { content:''; display:inline-block; margin-right:6px; }
+.calltree-legend .lg-now::before { width:11px; height:11px; vertical-align:-1px; border-radius:3px; border:1.5px solid var(--signal); background:color-mix(in srgb, var(--signal) 16%, transparent); }
+.calltree-legend .lg-stack::before { width:14px; height:2px; vertical-align:3px; background:var(--signal); }
+.calltree-legend .lg-repeat::before { width:11px; height:11px; vertical-align:-1px; border-radius:3px; border:1.5px dashed var(--muted); }
+.ct-node.repeat rect { stroke:var(--muted); }
+.ct-node.repeat.active rect, .ct-node.repeat.current rect { stroke:var(--signal); }   /* running now wins over "again" */
+.calltree-scroll { background-color:color-mix(in srgb, var(--bg) 55%, var(--panel));
+  background-image:radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.4px); background-size:20px 20px; }
+
+/* Graphite: Write code. On a wide screen the settings, input and Run form a column beside the editor; the language,
+   limits and Start at line stack in it, and Run fills its width. The line Start at line names is flagged in the margin. */
+.gutter-mark { color:var(--signal-ink); font-weight:600; }
+.gutter-mark::before { content:'⚑ '; }
+@media(min-width:1100px) {
+  .run-panel:not(.collapsed) { display:grid; grid-template-columns:minmax(0,1fr) 300px; column-gap:22px; align-items:start; }
+  .run-panel:not(.collapsed) > * { grid-column:1 / -1; }
+  .run-panel:not(.collapsed) > .editor { grid-column:1; grid-row:2 / span 3; height:auto; min-height:340px; align-self:stretch; margin:0; }
+  .run-panel:not(.collapsed) > .run-bar { grid-column:2; grid-row:2; flex-direction:column; flex-wrap:nowrap; gap:12px; margin:0; }
+  .run-panel:not(.collapsed) > .run-bar .example-label { justify-content:space-between; }
+  .run-panel:not(.collapsed) > .run-bar select { width:170px; }
+  .run-panel:not(.collapsed) > .stdin { grid-column:2; grid-row:3; margin-top:14px; }
+  .run-panel:not(.collapsed) > .run-actions { grid-column:2; grid-row:4; margin-top:14px; align-self:end; }
+  .run-panel:not(.collapsed) > .run-actions .primary { flex:1 1 100%; min-height:52px; font-size:15px; }
+  .run-panel:not(.collapsed) > .run-head { margin-bottom:12px; }
+}

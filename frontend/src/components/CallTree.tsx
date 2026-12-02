@@ -37,7 +37,11 @@ export function CallTree({ tree, events, complete, index, simple = false, nullWo
         {' '}<Info label="About the call tree">Every call, with its arguments and what it returned. Highlighted: the calls on the stack
         at this step, the current one strongest. Dashed: the same call made again with the same arguments, which is repeated work.
         Whole run also shows the calls not made yet. Click a call to go to the step where it starts.</Info></h2>
-      <button type="button" aria-pressed={whole} data-testid="calltree-whole" onClick={() => setWhole(!whole)}>Whole run</button>
+      <div className="calltree-tools">
+        <p className="calltree-legend" aria-hidden="true"><span className="lg-now">running now</span><span className="lg-stack">on the stack</span>
+          <span className="lg-repeat">same call again</span></p>
+        <button type="button" aria-pressed={whole} data-testid="calltree-whole" onClick={() => setWhole(!whole)}>Whole run</button>
+      </div>
     </div>
     <div className="calltree-scroll" ref={box}>
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Call tree with ${calls} calls`} data-testid="calltree-svg">
