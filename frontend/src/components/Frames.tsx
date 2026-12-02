@@ -56,7 +56,7 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
     {boxes.map((fb, fi) => <g key={`${fb.frame.depth}:${fb.frame.function}`} className={`frame-box${fb.current ? ' current' : ' suspended'}`} data-testid={`frame-${fi}`}
       transform={`translate(${FRAMES.x} ${fb.y})`}>
       <title>{`${frameTitle(fb.frame)}, ${fb.current ? 'current frame' : `suspended at line ${fb.frame.line}`}`}</title>
-      <rect className="frame-rect" width={FRAMES.w} height={fb.h} rx="8"/>
+      <rect className="frame-rect" width={FRAMES.w} height={fb.h} rx="10"/>
       <text className="frame-head" x="8" y="16">{clip(frameTitle(fb.frame), 16)}</text>
       <text className="frame-line" x={FRAMES.w - 8} y="16" textAnchor="end">{fb.current ? 'current' : `line ${fb.frame.line}`}</text>
       {!fb.rows.length && <text className="frame-empty" x="8" y={FRAMES.head + 13}>no variables yet</text>}

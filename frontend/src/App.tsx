@@ -12,6 +12,7 @@ import { GZIP_EXT, gunzipText, gzipSupported, gzipText, isGzip } from './gzip';
 import { MAX_WATCHES, parseWatch } from './watch';
 import { Info } from './components/Info';
 import { ExportMenu } from './components/ExportMenu';
+import { ExampleArt } from './components/ExampleArt';
 import { CARDS, EXAMPLES } from './examples';
 
 // Set when this page is an exported session file: the trace is already inside the page.
@@ -206,10 +207,10 @@ export function App() {
     <header>
       <div>
         <p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p>
-        <h1>Execution, one step at a time.</h1>
+        <h1>See what your code does to memory, one line at a time.</h1>
         <p className="subtitle">{embedded
           ? 'An exported recording. It replays offline and never runs code.'
-          : 'Write Python or C++, record a run on this computer, then step through it with breakpoints and watches.'}</p>
+          : 'Run a Python or C++ program once, then step through it forwards and backwards, with every variable, object and pointer drawn where it lives. Replaying never runs your code again.'}</p>
       </div>
       <div className="header-buttons">
         <button onClick={toggleSimple} aria-pressed={simple} data-testid="toggle-simple" title="Simple view hides object IDs and technical notes">
@@ -217,6 +218,12 @@ export function App() {
         <button onClick={toggleTheme}>{dark ? 'Light mode' : 'Dark mode'}</button>
       </div>
     </header>
+    {!trace && <section className="welcome" aria-labelledby="welcome-title"><div className="welcome-head"><h2 id="welcome-title">Start from an example</h2>
+      <p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p></div>
+      <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>
+        <ExampleArt file={c.file}/><b>{c.title}</b><span className="card-what">{c.what}</span>
+        <span className="card-lang">{c.file.startsWith('cpp_') ? 'C++' : 'Python'}</span></button>)}</div>
+      {!embedded && <p className="hint">Or write your own program below and press Run and record.</p>}</section>}
     {!embedded && <RunPanel collapsed={!!trace && !editorOpen} onToggleCollapsed={trace ? () => setEditorOpen((o) => !o) : undefined}
       source={draft.source} stdin={draft.stdin}
       onSource={(source) => setDraft((d) => ({ ...d, source, edited: true }))} onStdin={(stdin) => setDraft((d) => ({ ...d, stdin }))}
@@ -250,10 +257,6 @@ export function App() {
           className="link-button" title="Replaces the code in the editor" onClick={copyToEditor}>Put this program in the editor</button></p>}
         {notice && <p role="status" data-testid="export-notice">{notice}</p>}
       </> : undefined}/>
-    </> : <section className="welcome" aria-label="Start here"><h2>Start with an example</h2>
-      <p>Each one opens instantly, no backend needed, and puts its code in the editor so you can change it and run it again.</p>
-      <div className="example-cards">{CARDS.map((c) => <button type="button" key={c.file} className="example-card" aria-label={c.label} onClick={() => void example(c.file, !embedded)}>
-        <span className="card-lang">{c.file.startsWith('cpp_') ? 'C++' : 'Python'}</span><b>{c.title}</b><span>{c.what}</span></button>)}</div>
-      <p className="hint">Or write your own program above and press Run and record.</p></section>}</div>
+    </> : null}</div>
     <footer>Trace v1.0 (Python and C++) · Local backend + file-based replay · Breakpoints and watches read recorded events · Source and output are displayed as text</footer></div></main>;
 }

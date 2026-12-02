@@ -25,6 +25,12 @@ test('naive fib: the number in fib(5) is the input size, and the work grows expo
   await expect(page.getByTestId('growth-verdict')).toContainText(/Each \+1 to n multiplies the lines run by about ×1\.6/);
   expect(await page.getByTestId('growth-table').locator('tbody tr').count()).toBeGreaterThanOrEqual(8);
   await expect(page.getByTestId('growth-chart')).toBeVisible();
+  // fib's counts span far more than a hundredfold, so the chart opens on a log scale (an exponential is a straight
+  // line there); the reader can switch it to linear and back.
+  await expect(page.getByTestId('growth-chart')).toHaveAttribute('data-scale', 'log');
+  await page.getByTestId('growth-log').click();
+  await expect(page.getByTestId('growth-chart')).toHaveAttribute('data-scale', 'linear');
+  await page.getByTestId('growth-log').click();
   await page.getByRole('button', { name: 'Calls', exact: true }).click();          // the same verdict counting calls
   await expect(page.getByTestId('growth-verdict')).toContainText('calls grow like exponential');
   await page.getByRole('button', { name: 'Lines run', exact: true }).click();
