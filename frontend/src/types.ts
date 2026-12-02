@@ -1,6 +1,6 @@
 export type Value =
   | { kind: 'scalar'; type: string; value: string | number | boolean | null; truncated?: boolean }
-  | { kind: 'ref'; id: string }
+  | { kind: 'ref'; id: string; cell?: number }   // cell: points at that item of the array `id` (C++ int* p = &a[3])
   | { kind: 'opaque'; type: string }
   | { kind: 'truncated'; type: string };
 export interface HeapNode {

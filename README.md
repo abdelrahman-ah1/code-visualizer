@@ -31,6 +31,7 @@ The design in four points (the full version, with the reasons and the alternativ
 - **Source** with two markers: ▶ on the line that runs next (a `line` step is recorded *before* its line runs) and a faint → on the line that just ran.
 - **What this step did**: a short plain-words list of what changed since the previous step (a variable set, an object created, a field or cell changed, output printed).
 - **Structure diagram** with a **frames column** on the left: one box per call, each variable a row. Plain values are written in the row; a reference is a dot with an arrow to the object, so two names sharing one object show two arrows into one box. Hide it with the **Variables** button.
+- **Grids**: a 2D array whose rows are all the same width (`list[list[int]]`, `vector<vector<char>>`, `int[3][3]`) is drawn as one grid with row and column numbers; a written cell shows its old value crossed out, and the step's reads and writes are marked on the cell or row. A row that something else also holds keeps the plain view, so the sharing stays visible.
 - **Index markers** under array cells for integer variables used as indexes (`i`, `lo`, `hi` ...), including "past the end".
 - **Fading ghosts**: an object that dropped out at this step fades out where it was instead of vanishing.
 - **Crossed-out old values**: a variable or cell whose value just changed shows its previous value crossed out, for that step only.

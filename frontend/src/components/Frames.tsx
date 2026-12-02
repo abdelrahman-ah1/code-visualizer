@@ -1,6 +1,6 @@
 import type { Frame, TraceEvent, Value } from '../types';
 import type { Scene } from '../structures';
-import { GEOM } from '../structures';
+import { GEOM, cellTop } from '../structures';
 import { show } from '../changes';
 
 // Visualization plan A1-A3: the call stack drawn inside the structure diagram, as in Python Tutor.
@@ -72,13 +72,16 @@ export function FramesColumn({ event, prev, scene, nullWord }: { event: TraceEve
         let path = '';
         if (tb) {
           const k = arrowNo++;
-          const sx = FRAMES.w - 10, sy = cy, tx = FRAMES_W - FRAMES.x + tb.x + 14, tagTop = HEAP_TOP + tb.y - GEOM.tagH + 4 - fb.y;
+          // A pointer into one cell (C++ int* p = &a[3]) drops onto that cell's top instead of the array's name tag.
+          const into = r.value.kind === 'ref' && r.value.cell !== undefined && tb.kind === 'array' && !tb.matrix ? cellTop(tb, r.value.cell) : null;
+          const sx = FRAMES.w - 10, sy = cy, tx = FRAMES_W - FRAMES.x + tb.x + (into ? into.x : 14), tagTop = HEAP_TOP + tb.y - GEOM.tagH + 4 - fb.y;
+          const end = into ? HEAP_TOP + tb.y + into.y - fb.y - 2 : tagTop - 2;
           const lane = Math.max(4 - fb.y, tagTop - 16 - 4 * (k % 4)), turn = FRAMES.w + 6 + 4 * (k % 6);
-          path = `M ${sx} ${sy} L ${turn - 8} ${sy} Q ${turn} ${sy} ${turn} ${sy + Math.sign(lane - sy) * 8} L ${turn} ${lane + Math.sign(sy - lane) * 8} Q ${turn} ${lane} ${turn + 8} ${lane} L ${tx - 8} ${lane} Q ${tx} ${lane} ${tx} ${lane + 8} L ${tx} ${tagTop - 2}`;
+          path = `M ${sx} ${sy} L ${turn - 8} ${sy} Q ${turn} ${sy} ${turn} ${sy + Math.sign(lane - sy) * 8} L ${turn} ${lane + Math.sign(sy - lane) * 8} Q ${turn} ${lane} ${turn + 8} ${lane} L ${tx - 8} ${lane} Q ${tx} ${lane} ${tx} ${lane + 8} L ${tx} ${end}`;
         }
         return <g key={r.name} className={`frame-row${r.muted ? ' muted' : ''}${r.isReturn ? ' return' : ''}${changed.has(`${fi}:${r.name}`) ? ' changed-row' : ''}`}
           data-testid={`var-${fi}-${r.name}`} data-target={target} data-name={r.isReturn ? undefined : r.name}>
-          <title>{`${r.name}: ${target ? `refers to ${target}` : show(r.value, nullWord, 80)}`}</title>
+          <title>{`${r.name}: ${target ? (r.value.kind === 'ref' && r.value.cell !== undefined ? `points to cell ${r.value.cell} of ${target}` : `refers to ${target}`) : show(r.value, nullWord, 80)}`}</title>
           <rect className="frame-row-bg" x="2" y={y} width={FRAMES.w - 4} height={FRAMES.row}/>
           <text className="frame-name" x="8" y={cy + 4}>{clip(r.name, 11)}</text>
           {target ? (tb ? <circle className="frame-dot" cx={FRAMES.w - 10} cy={cy} r="4"/> : <text className="frame-val" x={FRAMES.w - 8} y={cy + 4} textAnchor="end">→ {target}</text>)

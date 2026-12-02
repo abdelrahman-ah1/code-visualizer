@@ -62,7 +62,8 @@ describe('access marks', () => {
   });
 
   it('says what the step read in the lane summary', () => {
-    expect(laneSummary(arrayLane(3), step(3), scenes[3])).toMatch(/^list o1 \(rows\): \[→ o2, → o3\] \(reading cell 0\)$/);
+    // rows = [[1, 2], [3, 4]] is a 2 × 2 grid; the step reads the outer list's cell 0, which is row 0.
+    expect(laneSummary(arrayLane(3), step(3), scenes[3])).toBe('list o1 (rows): 2 × 2 grid, rows [1, 2] [3, 4] (reading row 0)');
     const busy: TraceEvent = { ...step(3), accesses: [0, 1].map((cell) => ({ id: 'o1', mode: 'read' as const, line: 3, cell })) };
     expect(accessClause(arrayLane(3), busy)).toBe(' (reading cells 0, 1)');
     const mixed: TraceEvent = { ...step(3), accesses: [

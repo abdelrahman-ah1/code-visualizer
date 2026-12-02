@@ -78,3 +78,15 @@ describe('validation and boundaries', () => {
     expect(parseTrace(JSON.stringify(t)).source).toBe(t.source);
   });
 });
+
+describe('a reference into one cell', () => {
+  it('keeps the cell, and refuses one that is not a whole number or points into an object without items', () => {
+    const base = () => { const t = alias(); const e = t.events.find((x: any) => Object.keys(x.heap).length)!; return { t, e, id: Object.keys(e.heap)[0] }; };
+    const ok = base(); ok.e.frames[0].locals.p = { kind: 'ref', id: ok.id, cell: 1 };
+    expect(parseTrace(JSON.stringify(ok.t)).events[ok.t.events.indexOf(ok.e)].frames[0].locals.p).toEqual({ kind: 'ref', id: ok.id, cell: 1 });
+    const half = base(); half.e.frames[0].locals.p = { kind: 'ref', id: half.id, cell: 1.5 };
+    expect(() => parseTrace(JSON.stringify(half.t))).toThrow(/cell/);
+    const flat = base(); flat.e.heap.oX = { type: 'Thing', fields: {} }; flat.e.frames[0].locals.p = { kind: 'ref', id: 'oX', cell: 0 };
+    expect(() => parseTrace(JSON.stringify(flat.t))).toThrow(/without items/);
+  });
+});
