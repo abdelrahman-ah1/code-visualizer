@@ -90,7 +90,7 @@ Schema evolution: new meanings for existing fields require a new major version. 
 
 ## Milestone 5 additions (optional, additive; version stays codeviz.trace/1.0)
 See CPP_LIMITS.md. Top level: `diagnostics` (array of {source, severity, kind, line?, message}), `exit_code`, `compile_ms`, `trace_ms`.
-Heap nodes: `storage` ("stack"|"heap"|"global"), `address`, `freed` (bool, observed free), `element_type`; node types `array`, `std::vector`.
+Heap nodes: `storage` ("stack"|"heap"|"global"), `address`, `freed` (bool, observed free), `element_type`; sequence node types `array`, `std::vector`, `std::array` and `std::bitset` (`items` are its bits as 0/1, bit 0 first). `std::pair`, `std::tuple`, `std::optional` and `std::variant` are nodes with `fields` (`first`/`second`; `[0]`, `[1]`...; `value` or `has_value: false`; `index` and `value`). `std::string_view` is a scalar string. A smart pointer (`std::unique_ptr`, `shared_ptr`, `weak_ptr`) is recorded as the pointer it manages, so its value is a `ref` to the object (or a null scalar), with no node of its own. See CPP_LIMITS.md for the full list.
 Container adaptors `std::queue`, `std::stack` and `std::priority_queue` are captured as `items` read from the adaptor's underlying container: `std::queue` runs front to back, `std::stack` bottom to top, and `std::priority_queue` keeps heap order (its real storage order, not sorted order). The node `type` is the adaptor's base name (for example `std::stack`), with `element_type` from the first template argument.
 Frame named `<globals>` holds C++ globals. Readers that ignore unknown fields keep working.
 

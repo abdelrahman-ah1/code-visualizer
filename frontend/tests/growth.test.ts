@@ -74,3 +74,16 @@ describe('fitting the growth curve (exact counts from known algorithms)', () => 
     expect(fitGrowth(pts((n) => n, [1, 2, 3, 4])).enough).toBe(true);
   });
 });
+
+describe('exponential fits at any measured size', () => {
+  // Exact counts for naive fib: each call runs two lines, the program three more (2·calls + 3, calls = 2·F(n+1) − 1).
+  // A fast machine (or C++, at native speed) measures far larger sizes; the verdict must not change with them.
+  const F = (n: number) => { let a = 0, b = 1; for (let i = 0; i < n; i++) [a, b] = [b, a + b]; return a; };
+  const fib = (top: number) => [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40].filter((n) => n <= top).map((n) => ({ n, work: 2 * (2 * F(n + 1) - 1) + 3 }));
+  it.each([20, 24, 32, 40])('fib measured up to n = %i is exponential, base 1.62', (top) => {
+    const g = fitGrowth(fib(top));
+    expect(g.poor).toBe(false);
+    expect(g.best.model).toBe('exponential');
+    expect(g.best.base).toBeCloseTo(1.618, 2);
+  });
+});

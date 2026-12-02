@@ -83,7 +83,7 @@ export interface Scene {
   width: number; height: number;
 }
 
-export const ARRAY_TYPES = ['list', 'tuple', 'array', 'std::vector', 'deque', 'std::queue', 'std::stack', 'std::priority_queue']; // M5 adds the two C++ kinds; M6 adds the queue/stack families
+export const ARRAY_TYPES = ['list', 'tuple', 'array', 'std::vector', 'std::array', 'std::bitset', 'deque', 'std::queue', 'std::stack', 'std::priority_queue']; // M5 adds the two C++ kinds; M6 adds the queue/stack families
 // Queue and stack are decided by exact type name only (rule A: the tracer named it, believe the name). Anything else with
 // items keeps the plain strip; std::priority_queue has items in heap order, so it stays a plain strip on purpose.
 export const QUEUE_TYPES = ['deque', 'std::queue'];

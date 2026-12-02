@@ -204,7 +204,7 @@ export function parseTrace(raw: string, opts: ParseOptions = {}): Trace {
         pair.forEach((v) => value(v, `${np}.entry`, heap));
       });
       if (n.fields !== undefined) bindings(n.fields, `${np}.fields`, heap);
-      if (['list', 'tuple', 'array', 'std::vector'].includes(n.type) && (n.items === undefined || n.length === undefined)) fail(np, 'sequence requires items and length');
+      if (['list', 'tuple', 'array', 'std::vector', 'std::array', 'std::bitset'].includes(n.type) && (n.items === undefined || n.length === undefined)) fail(np, 'sequence requires items and length');
       optionalBoolean(n, 'freed', np);
       for (const key of ['storage', 'address', 'element_type']) if (n[key] !== undefined) text(n[key], `${np}.${key}`);
       if (n.type === 'dict' && n.entries === undefined) fail(np, 'dictionary requires entries');

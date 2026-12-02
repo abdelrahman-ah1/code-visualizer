@@ -139,17 +139,18 @@ export function fitGrowth(points: readonly Point[]): Growth {
     if (c * shape(nMax) < 0.75 * predict(nMax)) continue;
     fits.push({ model, a, b: c, error: logError(pts, predict), predict });
   }
-  // Exponential: the base from the slope of ln(work) against n over the larger half of the sizes, then a and b.
+  // Exponential: base and scale both from the straight line ln(work) = ln(scale) + n·ln(base) over the larger half of
+  // the sizes. Fitting the scale on raw values instead let the largest size outweigh all others (fib at n = 32 is ~14
+  // million lines), and the tiny rounding in the base turned into an offset far off at the small sizes: exact fib counts
+  // then scored as "no simple curve" once a fast machine reached n = 32.
   const upper = pts.filter((p) => p.work > 0).slice(Math.floor(pts.length / 2));
   if (upper.length >= 2) {
     const slope = line(upper.map((p) => p.n), upper.map((p) => Math.log(p.work)));
     const base = slope ? Math.exp(slope.b) : 0;
-    if (base > 1.05 && Math.max(...pts.map((p) => p.n)) * Math.log(base) < 700) {
-      const ab = line(pts.map((p) => base ** p.n), ys);
-      if (ab) {
-        const predict = (n: number) => ab.a + ab.b * base ** n;
-        fits.push({ model: 'exponential', ...ab, base, error: logError(pts, predict), predict });
-      }
+    if (slope && base > 1.05 && Math.max(...pts.map((p) => p.n)) * Math.log(base) < 700) {
+      const scale = Math.exp(slope.a);
+      const predict = (n: number) => scale * base ** n;
+      fits.push({ model: 'exponential', a: 0, b: scale, base, error: logError(pts, predict), predict });
     }
   }
   fits.sort((x, y) => x.error - y.error);
