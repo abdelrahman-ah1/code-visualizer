@@ -20,8 +20,8 @@ export function Growth({ trace }: { trace: Trace }) {
   const [pick, setPick] = useState(0), [runs, setRuns] = useState<Run[]>([]), [running, setRunning] = useState(false);
   const [note, setNote] = useState(''), [metric, setMetric] = useState<Metric>('lines'), [logPick, setLogPick] = useState<boolean | null>(null);
   const [backend, setBackend] = useState<'checking' | 'online' | 'offline' | 'no-cpp'>('checking');
-  const stopped = useRef(false);
-  useEffect(() => { setPick(0); setRuns([]); setNote(''); setLogPick(null); stopped.current = true; }, [trace]);
+  const stopped = useRef(false), inFlight = useRef<AbortController | null>(null);
+  useEffect(() => { setPick(0); setRuns([]); setNote(''); setLogPick(null); stopped.current = true; inFlight.current?.abort(); }, [trace]);
   useEffect(() => {
     let live = true;
     fetch('/api/health').then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -42,7 +42,9 @@ export function Growth({ trace }: { trace: Trace }) {
         if (performance.now() - started > BUDGET_MS) { setNote('Stopped: the 30-second budget for one measurement is used up.'); break; }
         let res: Response;
         for (;;) {   // another run in progress (HTTP 429): wait a moment and try again
-          res = await fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' },
+          // Stop aborts this request too: the backend then ends the program at once (it watches for the browser leaving).
+          inFlight.current = new AbortController();
+          res = await fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: inFlight.current.signal,
             body: JSON.stringify({ source: withSize(trace.source, at, n), language, timeout: 5 }) });
           if (res.status !== 429) break;
           await new Promise((r) => setTimeout(r, 400));
@@ -59,9 +61,9 @@ export function Growth({ trace }: { trace: Trace }) {
         }
         if (run.ms > SLOW_RUN_MS) { setNote(`Stopped: n = ${n} took ${(run.ms / 1000).toFixed(1)} s, so bigger sizes would be slow.`); break; }
       }
-    } catch {
-      setNote('The local backend could not be reached.');
-    } finally { setRunning(false); }
+    } catch (e) {
+      setNote(e instanceof DOMException && e.name === 'AbortError' ? 'Stopped.' : 'The local backend could not be reached.');
+    } finally { inFlight.current = null; setRunning(false); }
   }
 
   const ok = runs.filter((r) => r.status === 'ok' && r[metric] !== null);
@@ -84,7 +86,7 @@ export function Growth({ trace }: { trace: Trace }) {
         <div className="growth-controls">
           <label className="example-label">Input size<select aria-label="Input size" value={pick} disabled={running} onChange={(e) => { setPick(Number(e.target.value)); setRuns([]); setNote(''); }}>
             {candidates.slice(0, 12).map((c, k) => <option key={c.start} value={k}>{`line ${c.line}: ${c.value} in ${c.context.slice(0, 40)}`}</option>)}</select></label>
-          {running ? <button type="button" onClick={() => { stopped.current = true; }}>Stop</button>
+          {running ? <button type="button" onClick={() => { stopped.current = true; inFlight.current?.abort(); }}>Stop</button>
             : <button type="button" className="primary" data-testid="growth-run" disabled={backend !== 'online'} onClick={() => void measure()}>Measure growth</button>}
           {ok.length > 0 && <div className="growth-metric" role="group" aria-label="Measure">
             {(['lines', 'calls'] as const).map((m) => <button type="button" key={m} aria-pressed={metric === m} onClick={() => setMetric(m)}>{m === 'lines' ? 'Lines run' : 'Calls'}</button>)}</div>}

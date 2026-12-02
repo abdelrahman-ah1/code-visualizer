@@ -24,6 +24,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import hashlib
 import tempfile
 import threading
 import time
@@ -205,10 +206,11 @@ def child_pids(pid):
     return out
 
 
-def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None):
+def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None, cancel=None):
     """Run a child in its own process group. Returns (returncode, timed_out, reason).
 
     watch: optional callable polled every 50 ms; returning a string kills the child with that reason.
+    cancel: optional threading.Event; once set (the browser gave up on the request), the child is killed, reason "cancelled".
     """
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
                             stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space))
@@ -217,6 +219,9 @@ def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, wa
         while proc.poll() is None:
             if time.monotonic() > deadline:
                 reason = "timeout"
+                break
+            if cancel is not None and cancel.is_set():
+                reason = "cancelled"
                 break
             if watch is not None:
                 reason = watch()
@@ -373,11 +378,105 @@ __attribute__((constructor)) static void codeviz_unbuffer() { setvbuf(stdout, nu
 STD_FLAGS = ["-std=c++17", "-g", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIONS", "-Wall", "-Wextra"]
 
 
+# ---------------------------------------------------------------- build cache
+# Compiling is the slowest part of a short C++ run (about 80 ms warm, about a second cold, twice per run: the traced build
+# and the sanitizer build), and the growth estimate compiles once per input size. A build is reused when the source,
+# the prelude, the compiler and the flags are all the same. Each source gets one folder named after that hash; it holds
+# main.cpp, prelude.h and, per kind of build, the program, the compiler output and the exit status. Builds happen inside
+# that folder, so the debug information names its main.cpp, and gdb (which matches the user's file by that path) sees
+# the same file in every run that reuses it. Runs never write there: input, output and the recording stay in each run's
+# own temporary folder (a coverage build's counters too, through GCOV_PREFIX). One lock file per kind of build makes two
+# runs of the same program wait for one compile instead of racing. The oldest folders are removed beyond BUILD_CACHE_MAX.
+# CODEVIZ_BUILD_CACHE picks the folder; CODEVIZ_BUILD_CACHE=off compiles every time, as before.
+BUILD_CACHE_MAX = 64
+BUILD_FLAGS = {
+    "trace": ["-O0", "-fno-inline", "-include", "prelude.h"],
+    "san": ["-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=address", "-fno-inline", "-include", "prelude.h"],
+    "count": ["-O0", "-fno-inline", "--coverage"],
+}
+
+
+def build_cache_dir():
+    where = os.environ.get("CODEVIZ_BUILD_CACHE", "")
+    if where.lower() in ("off", "0", "no", "false"):
+        return None
+    return Path(where) if where else Path(tempfile.gettempdir()) / ("codeviz-builds-%d" % os.getuid() if hasattr(os, "getuid") else "codeviz-builds")
+
+
+def _evict(cache, keep):
+    try:
+        entries = sorted((e for e in cache.iterdir() if e.is_dir() and e.name != keep), key=lambda e: e.stat().st_mtime)
+    except OSError:
+        return
+    for old in entries[:max(0, len(entries) + 1 - BUILD_CACHE_MAX)]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def build(gpp, source, kind, env, scratch, cancel=None):
+    """Compile `source` as `kind` (BUILD_FLAGS), reusing an earlier identical build when there is one.
+
+    Returns {"exe": Path or None, "source": Path of the main.cpp the debug information names, "folder": Path,
+    "code": exit status, "timed_out": bool, "log": compiler output, "cached": bool}. Without a cache folder (or when it
+    cannot be used) the build happens in `scratch`, the run's own folder, exactly as before."""
+    flags = [*STD_FLAGS, *BUILD_FLAGS[kind]]
+    cache = build_cache_dir()
+    folder = scratch
+    if cache is not None:
+        real = os.path.realpath(gpp)
+        try:
+            st = os.stat(real)
+            compiler = [real, st.st_size, st.st_mtime_ns]      # changes when the compiler is upgraded or replaced
+        except OSError:
+            compiler = [real]
+        key = hashlib.sha256(json.dumps([compiler, STD_FLAGS, source, PRELUDE]).encode()).hexdigest()[:24]
+        folder = cache / key
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            os.utime(folder)                                  # recently used: kept by _evict
+        except OSError:
+            folder = scratch
+    if folder != scratch:
+        try:
+            import fcntl
+        except ImportError:                                   # no file locks here: build privately
+            folder = scratch
+    if folder == scratch:
+        return _compile(gpp, source, kind, flags, folder, env, cached=False, cancel=cancel)
+    with open(folder / (kind + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        done = folder / (kind + ".json")
+        if done.exists():
+            try:
+                saved = json.loads(done.read_text(encoding="utf-8"))
+                exe = folder / (kind + ".exe")
+                return {"exe": exe if saved["code"] == 0 and exe.exists() else None, "source": folder / SOURCE_NAME, "folder": folder,
+                        "code": saved["code"], "timed_out": False, "cancelled": False, "log": read_text(folder / (kind + ".log"), 100000), "cached": True}
+            except (ValueError, KeyError, OSError):
+                pass
+        result = _compile(gpp, source, kind, flags, folder, env, cached=False, cancel=cancel)
+        if not result["timed_out"] and not result["cancelled"]:   # a timeout may be a busy machine; a cancelled build is unfinished
+            done.write_text(json.dumps({"code": result["code"]}), encoding="utf-8")
+        _evict(folder.parent, folder.name)
+        return result
+
+
+def _compile(gpp, source, kind, flags, folder, env, cached, cancel=None):
+    (folder / SOURCE_NAME).write_text(source, encoding="utf-8")
+    (folder / "prelude.h").write_text(PRELUDE, encoding="utf-8")
+    exe, log_path = folder / (kind + ".exe"), folder / (kind + ".log")
+    with open(log_path, "wb") as log:
+        code, timed_out, reason = run_limited([gpp, *flags, SOURCE_NAME, "-o", exe.name], folder, COMPILE_TIMEOUT, env,
+                                              stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5, cancel=cancel)
+    ok = code == 0 and exe.exists() and reason != "cancelled"
+    return {"exe": exe if ok else None, "source": folder / SOURCE_NAME, "folder": folder, "code": code if ok or code else 1,
+            "timed_out": timed_out, "cancelled": reason == "cancelled", "log": read_text(log_path, 100000), "cached": cached}
+
+
 # One row of `objdump --dwarf=decodedline`: file, line, address, optional view number, and "x" for a statement start.
 LINE_ROW = re.compile(r"^(\S+)\s+(\d+)\s+0x([0-9a-fA-F]+)(?:\s+\d+)?\s+x\s*$")
 
 
-def statement_starts(root, env):
+def statement_starts(exe, scratch, env):
     """Addresses where the compiler marked the start of a statement in the user's file, read from the compiled
     program's own line table (objdump comes with binutils, which g++ needs). Returns a sorted list, or None when
     objdump is missing or fails: the worker then relies on gdb's view alone, as before.
@@ -388,12 +487,12 @@ def statement_starts(root, env):
     objdump = os.environ.get("CODEVIZ_OBJDUMP") or shutil.which("objdump")
     if not objdump:
         return None
-    with open(root / "lines.txt", "wb") as out:
-        code, timed_out, _ = run_limited([objdump, "--dwarf=decodedline", "prog"], root, 10.0, env, stdout=out, cpu=10)
+    with open(scratch / "lines.txt", "wb") as out:
+        code, timed_out, _ = run_limited([objdump, "--dwarf=decodedline", str(exe)], scratch, 10.0, env, stdout=out, cpu=10)
     if code != 0 or timed_out:
         return None
     starts = set()
-    for row in read_text(root / "lines.txt", 50_000_000).splitlines():
+    for row in read_text(scratch / "lines.txt", 50_000_000).splitlines():
         m = LINE_ROW.match(row)
         if m and m.group(1) == SOURCE_NAME:
             starts.add(int(m.group(3), 16))
@@ -405,7 +504,7 @@ def base_result(source, timeout, max_events, max_output, runtime):
             "limits": {"wall_seconds": timeout, "events": max_events, "output_chars": max_output}}
 
 
-def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, start_line=None):
+def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, start_line=None, cancel=None):
     if len(source.encode("utf-8")) > 65536:
         raise ValueError("Source exceeds 64 KiB")
     if len(stdin.encode("utf-8")) > 8192:
@@ -440,25 +539,24 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
 
     with tempfile.TemporaryDirectory(prefix="codeviz-cpp-") as folder:
         root = Path(folder)
-        (root / SOURCE_NAME).write_text(source, encoding="utf-8")
-        (root / "prelude.h").write_text(PRELUDE, encoding="utf-8")
         (root / "stdin.txt").write_text(stdin, encoding="utf-8")
-        (root / "request.json").write_text(json.dumps({
-            "source_path": str(root / SOURCE_NAME), "max_events": max_events, "max_output": max_output,
-            "start_line": start_line}), encoding="utf-8")
 
-        # 1. compile for tracing
+        # 1. compile for tracing (or reuse an identical earlier build)
         t0 = time.perf_counter()
-        with open(root / "compile.log", "wb") as log:
-            code, timed_out, _ = run_limited(
-                [gpp, *STD_FLAGS, "-O0", "-fno-inline", "-include", "prelude.h", SOURCE_NAME, "-o", "prog"],
-                root, COMPILE_TIMEOUT, env, stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5)
+        built = build(gpp, source, "trace", env, root, cancel)
+        if cancel is not None and cancel.is_set():
+            result.update(events=[], status="worker_error", complete=False, error={"type": "Cancelled"})
+            return result
+        code, timed_out, log_text = built["code"], built["timed_out"], built["log"]
         compile_ms = (time.perf_counter() - t0) * 1000
-        log_text = read_text(root / "compile.log", 100000)
+        result["compile_cached"] = built["cached"]
+        (root / "request.json").write_text(json.dumps({
+            "source_path": str(built["source"]), "max_events": max_events, "max_output": max_output,
+            "start_line": start_line}), encoding="utf-8")
         diags = parse_compiler(log_text)
         if timed_out:
             diags.append(diag("compiler", "error", "compile-timeout", None, "The compiler took longer than %d seconds." % COMPILE_TIMEOUT))
-        if code != 0 or not (root / "prog").exists():
+        if built["exe"] is None:
             errors = [d for d in diags if d["severity"] == "error"]
             if not errors:
                 errors = [diag("compiler", "error", "compile-error", None, (log_text.strip().splitlines() or ["The compiler failed."])[-1][:300])]
@@ -477,20 +575,20 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
                 result.update(status="error", complete=True, error=err)
             return result
 
-        starts = statement_starts(root, env)
+        starts = statement_starts(built["exe"], root, env)
         if starts is not None:
             (root / "stmt_starts.json").write_text(json.dumps(starts), encoding="utf-8")
 
         # 2+3. trace under gdb and, in parallel, the sanitizer check run
         check = {}
-        checker = threading.Thread(target=sanitizer_check, args=(gpp, root, stdin, timeout, env, check), daemon=True)
+        checker = threading.Thread(target=sanitizer_check, args=(gpp, root, source, timeout, env, check, cancel), daemon=True)
         checker.start()
         t1 = time.perf_counter()
         gdb_cmd = [gdb_path, "-nx", "-batch", "-q"]
         data_dir = os.environ.get("CODEVIZ_GDB_DATA")
         if data_dir:
             gdb_cmd += ["--data-directory", data_dir]
-        gdb_cmd += ["-x", str(WORKER), str(root / "prog")]
+        gdb_cmd += ["-x", str(WORKER), str(built["exe"])]
         gdb_env["CODEVIZ_DIR"] = str(root)
         stdout_file = root / "stdout.txt"
         events_file = root / "events.jsonl"
@@ -520,7 +618,11 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         trace_cwd.mkdir(exist_ok=True)
         with open(root / "gdb.log", "wb") as log:
             gcode, timed_out, reason = run_limited(gdb_cmd, trace_cwd, timeout, gdb_env, stdout=log, stderr=log, watch=watch,
-                                                   cpu=timeout + 5, address_space=6 * 1024 ** 3)
+                                                   cpu=timeout + 5, address_space=6 * 1024 ** 3, cancel=cancel)
+        if reason == "cancelled":                  # nobody is waiting for this recording any more: stop the memory check too
+            checker.join(timeout=COMPILE_TIMEOUT + 2)
+            result.update(events=[], status="worker_error", complete=False, error={"type": "Cancelled"})
+            return result
         trace_ms = (time.perf_counter() - t1) * 1000
         events = []
         stream = root / "events.jsonl"
@@ -650,16 +752,12 @@ def dedupe(items):
     return out
 
 
-def sanitizer_check(gpp, root, stdin, timeout, env, result):
-    """Second build with AddressSanitizer + UBSan, run natively. Reports become diagnostics."""
+def sanitizer_check(gpp, root, source, timeout, env, result, cancel=None):
+    """Second build with AddressSanitizer + UBSan (reused when identical), run natively. Reports become diagnostics."""
     try:
-        with open(root / "san.log", "wb") as log:
-            code, timed_out, _ = run_limited(
-                [gpp, *STD_FLAGS, "-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=address", "-fno-inline",
-                 "-include", "prelude.h", SOURCE_NAME, "-o", "prog_san"], root, COMPILE_TIMEOUT, env,
-                stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5)
-        diags = [d for d in parse_compiler(read_text(root / "san.log")) if d["severity"] == "warning"]
-        if code != 0 or not (root / "prog_san").exists():
+        built = build(gpp, source, "san", env, root, cancel)
+        diags = [d for d in parse_compiler(built["log"]) if d["severity"] == "warning"]
+        if built["exe"] is None:
             result["diagnostics"] = diags
             return
         san_env = dict(env)
@@ -675,8 +773,8 @@ def sanitizer_check(gpp, root, stdin, timeout, env, result):
                     return "output_limit" if (root / "san_out.txt").stat().st_size > 1_000_000 else None
                 except OSError:
                     return None
-            _, timed_out, _ = run_limited([str(root / "prog_san")], san_cwd, timeout, san_env, stdin=fin, stdout=out, stderr=err, watch=watch,
-                                          cpu=timeout + 5)
+            _, timed_out, _ = run_limited([str(built["exe"])], san_cwd, timeout, san_env, stdin=fin, stdout=out, stderr=err, watch=watch,
+                                          cpu=timeout + 5, cancel=cancel)
         result["timed_out"] = timed_out
         result["diagnostics"] = diags + parse_sanitizer(read_text(root / "san_err.txt", 400000))
     except Exception as exc:  # the checker must never take the trace down with it
@@ -694,7 +792,7 @@ def find_gcov(gpp):
     return (m and m.group(1) and shutil.which("gcov" + m.group(1))) or shutil.which("gcov")
 
 
-def count_cpp(source, stdin="", timeout=5.0):
+def count_cpp(source, stdin="", timeout=5.0, cancel=None):
     """Run a C++ program once at full speed and count line runs and function calls, with the compiler's own counters.
 
     The program is compiled with --coverage, run natively (no gdb, no sanitizers) under the usual limits, and gcov
@@ -720,19 +818,27 @@ def count_cpp(source, stdin="", timeout=5.0):
     env = child_env()
     with tempfile.TemporaryDirectory(prefix="codeviz-cpp-count-") as folder:
         root = Path(folder)
-        (root / SOURCE_NAME).write_text(source, encoding="utf-8")
         (root / "stdin.txt").write_text(stdin, encoding="utf-8")
-        with open(root / "compile.log", "wb") as log:
-            code, timed_out, _ = run_limited([gpp, *STD_FLAGS, "-O0", "-fno-inline", "--coverage", SOURCE_NAME, "-o", "prog"],
-                                             root, COMPILE_TIMEOUT, env, stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5)
-        if code != 0 or not (root / "prog").exists():
-            errors = [d for d in parse_compiler(read_text(root / "compile.log", 100000)) if d["severity"] == "error"]
+        built = build(gpp, source, "count", env, root, cancel)
+        if cancel is not None and cancel.is_set():
+            return done(status="worker_error", error={"type": "Cancelled"})
+        if built["exe"] is None:
+            errors = [d for d in parse_compiler(built["log"]) if d["severity"] == "error"]
             return done(status="error", error={"type": "CompileError", **({"line": errors[0]["line"]} if errors and errors[0].get("line") else {})})
+        # The counters (.gcda) go to this run's folder, never the shared build folder: GCOV_PREFIX puts them under `root`,
+        # GCOV_PREFIX_STRIP drops the build folder's own path. gcov then reads them with a copy of the build's notes (.gcno).
+        folder = built["folder"]
+        for note in folder.glob("*.gcno"):
+            if folder != root:
+                shutil.copy(note, root / note.name)
+        run_env = dict(env, GCOV_PREFIX=str(root), GCOV_PREFIX_STRIP=str(len(Path(os.path.realpath(folder)).parts) - 1))
         run_dir = root / "run_count"
         run_dir.mkdir()
         with open(root / "stdin.txt", "rb") as fin, open(os.devnull, "wb") as sink:
-            code, timed_out, _ = run_limited([str(root / "prog")], run_dir, timeout, env, stdin=fin, stdout=sink, stderr=sink,
-                                             cpu=timeout + 1, address_space=1024 ** 3)
+            code, timed_out, reason = run_limited([str(built["exe"])], run_dir, timeout, run_env, stdin=fin, stdout=sink, stderr=sink,
+                                                  cpu=timeout + 1, address_space=1024 ** 3, cancel=cancel)
+        if reason == "cancelled":
+            return done(status="worker_error", error={"type": "Cancelled"})
         if timed_out:
             return done(status="timeout", limit_hit={"kind": "wall_time", "limit": timeout})
         gcda = sorted(root.glob("*.gcda"))

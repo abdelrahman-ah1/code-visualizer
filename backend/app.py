@@ -8,6 +8,7 @@ use the network. Start it bound to 127.0.0.1 (see README) and never expose it pu
 Because a web page you visit could try to POST code to localhost, every /api request is
 checked for a local Host header and, when present, an allowed Origin (see guard() below).
 """
+import asyncio
 import hmac
 import json
 import logging
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -121,9 +123,9 @@ def fail(status, code, message):
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
-@app.middleware("http")
-async def guard(request: Request, call_next):
-    """Reject requests that did not come from a local page. This is CSRF / DNS-rebinding defence."""
+def refusal(request: Request):
+    """Why this request is refused (a JSON error response), or None. CSRF / DNS-rebinding defence: only requests that
+    came from a local page, with this session's token, get through."""
     host = urlsplit("//" + (request.headers.get("host") or "")).hostname  # drops the port, handles [::1]
     if host not in LOCAL_HOSTS:
         return fail(403, "bad_host", "This server only answers requests addressed to localhost.")
@@ -141,7 +143,25 @@ async def guard(request: Request, call_next):
         length = request.headers.get("content-length")
         if length is None or not length.isdigit() or int(length) > MAX_BODY_BYTES:
             return fail(413, "too_large", "Request body is missing a length or is too large.")
-    return await call_next(request)
+    return None
+
+
+class Guard:
+    """The guard as a plain ASGI middleware. It reads headers only, and passes the connection through untouched, so an
+    endpoint can notice when the browser goes away (run_cancellable). Starlette's @app.middleware("http") wrapper hid
+    that disconnect, and a cancelled run kept going to its time limit."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            refused = refusal(Request(scope))
+            if refused is not None:
+                return await refused(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(Guard)   # added after GZip, so it runs first, as the decorator did
 
 
 @app.exception_handler(RequestValidationError)
@@ -164,10 +184,17 @@ class TraceRequest(BaseModel):
     source: str = Field(max_length=65536)
     stdin: str = Field(default="", max_length=8192)
     language: Literal["python", "cpp"] = "python"
-    timeout: Optional[float] = Field(default=None, ge=0.05, le=10)   # default: 2 s Python, 5 s C++
+    timeout: Optional[float] = Field(default=None, ge=0.05, le=10)   # default: 2 s Python; C++ by step limit (cpp_default_timeout)
     max_events: int = Field(default=500, ge=1, le=2000)
     pooled: bool = False   # Python only: answer in node-pool/2 (each distinct node written once); default is the plain 1.0 shape
     start_line: Optional[int] = Field(default=None, ge=1, le=100000)   # record only from the first time this line is about to run
+
+
+def cpp_default_timeout(max_events):
+    """C++ records at about 2-3 ms a step under gdb, plus about half a second to build and start. 5 s covers 500 steps;
+    beyond that 5 s ran out before the step limit (2,000 steps took 4.4-4.8 s), so the run ended as a timeout instead of
+    "stopped after N steps". The largest allowed limit then: 10 s."""
+    return 5.0 if max_events <= 500 else 10.0
 
 
 class CountRequest(BaseModel):
@@ -215,8 +242,28 @@ def examples():
     return {"examples": items}
 
 
+async def run_cancellable(request: Request, work):
+    """Run `work(cancel)` in a worker thread. While it runs, watch the connection: when the browser goes away (Cancel,
+    a closed tab, a page reload), set `cancel`, and the launchers kill the program's process group at once. Before this,
+    a cancelled run kept its slot and its CPU until its own time limit, and with two slots it could block the next run."""
+    cancel = threading.Event()
+
+    async def watch():
+        while not cancel.is_set():
+            if await request.is_disconnected():
+                cancel.set()
+                return
+            await asyncio.sleep(0.2)
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await run_in_threadpool(work, cancel)
+    finally:
+        watcher.cancel()
+
+
 @app.post("/api/trace")
-def trace(req: TraceRequest):
+async def trace(req: TraceRequest, request: Request):
     """Run the tracer once and return the canonical trace (codeviz.trace/1.0) unchanged.
 
     The tracer's own statuses (error, timeout, trace_limit...) come back as HTTP 200 with that
@@ -229,10 +276,11 @@ def trace(req: TraceRequest):
         started = time.perf_counter()
         try:
             if req.language == "cpp":
-                result = capture_cpp(req.source, req.stdin, req.timeout or 5.0, req.max_events, start_line=req.start_line)
+                result = await run_cancellable(request, lambda cancel: capture_cpp(
+                    req.source, req.stdin, req.timeout or cpp_default_timeout(req.max_events), req.max_events, start_line=req.start_line, cancel=cancel))
             else:
-                result = capture(req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled,
-                                 start_line=req.start_line)
+                result = await run_cancellable(request, lambda cancel: capture(
+                    req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled, start_line=req.start_line, cancel=cancel))
         except ValueError as exc:  # size limits checked in bytes by the launchers
             return fail(413, "too_large", str(exc))
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
@@ -250,7 +298,7 @@ def trace(req: TraceRequest):
 
 
 @app.post("/api/count")
-def count_run(req: CountRequest):
+async def count_run(req: CountRequest, request: Request):
     """Run a program once without recording and return its counts (status, lines, calls, per_line, functions).
 
     The growth estimate calls this once per input size. Like /api/trace, a program's own failure (an exception, a
@@ -259,8 +307,8 @@ def count_run(req: CountRequest):
         return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
     try:
         if req.language == "cpp":
-            return count_cpp(req.source, req.stdin, req.timeout)
-        return count(req.source, req.stdin, req.timeout, req.max_lines)
+            return await run_cancellable(request, lambda cancel: count_cpp(req.source, req.stdin, req.timeout, cancel=cancel))
+        return await run_cancellable(request, lambda cancel: count(req.source, req.stdin, req.timeout, req.max_lines, cancel=cancel))
     except ValueError as exc:
         return fail(413, "too_large", str(exc))
     except Exception as exc:  # a launcher bug must not take the server down

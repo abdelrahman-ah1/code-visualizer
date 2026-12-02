@@ -13,6 +13,20 @@ import select
 SCHEMA = "codeviz.trace/1.0"
 
 
+def _wait_or_cancel(proc, timeout, cancel):
+    """Like _wait, but also gives up as soon as `cancel` (a threading.Event) is set: the browser left, nobody wants the result."""
+    if cancel is None:
+        return _wait(proc, timeout)
+    deadline = time.monotonic() + timeout
+    while not cancel.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        if _wait(proc, min(0.1, left)):
+            return True
+    return False
+
+
 def _wait(proc, timeout):
     """True when the process ended within `timeout` seconds. No timer thread, nothing to cancel.
 
@@ -50,7 +64,7 @@ def _kill_group(proc):
         proc.kill()   # Windows: no process groups here; only the worker itself is ended
 
 
-def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_json=False, pooled=False, start_line=None):
+def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_json=False, pooled=False, start_line=None, cancel=None):
     """as_json=True returns the same trace as a JSON string, splicing the worker's event lines
     without parsing and re-encoding them (the server only forwards it)."""
     if len(source.encode("utf-8")) > 65536:
@@ -79,7 +93,7 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
                 env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 start_new_session=(os.name == "posix"),
             )
-            timed_out = not _wait(proc, timeout)
+            timed_out = not _wait_or_cancel(proc, timeout, cancel)
             try:
                 _kill_group(proc)   # also ends anything the program left running
             finally:
@@ -122,7 +136,9 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
                         event["accesses"] = by_step[i]
         final = root / "final.json"
         result = json.loads(final.read_text(encoding="utf-8")) if final.exists() else {}
-        if timed_out:
+        if cancel is not None and cancel.is_set():
+            result = {"status": "worker_error", "complete": False, "error": {"type": "Cancelled"}}
+        elif timed_out:
             result = {"status": "timeout", "complete": False, "limit_hit": {"kind": "wall_time", "limit": timeout}}
         elif not result:
             result = {"status": "worker_error", "complete": False,
@@ -179,7 +195,7 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
 MAX_COUNT_LINES = 50_000_000
 
 
-def count(source, stdin="", timeout=5.0, max_lines=20_000_000):
+def count(source, stdin="", timeout=5.0, max_lines=20_000_000, cancel=None):
     """Run a program once without recording and count line runs and function calls (count_worker.py).
 
     Returns {"status", "lines", "calls", "per_line", "functions", ...}. Status is "ok", "error" (the program raised,
@@ -202,13 +218,15 @@ def count(source, stdin="", timeout=5.0, max_lines=20_000_000):
         with (root / "worker.log").open("wb") as log:
             proc = subprocess.Popen([sys.executable, "-I", str(worker), str(root)], cwd=root, env=env,
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=(os.name == "posix"))
-            timed_out = not _wait(proc, timeout)
+            timed_out = not _wait_or_cancel(proc, timeout, cancel)
             try:
                 _kill_group(proc)
             finally:
                 proc.wait()
         result_file = root / "result.json"
-        if timed_out:
+        if cancel is not None and cancel.is_set():
+            result = {"status": "worker_error", "error": {"type": "Cancelled"}}
+        elif timed_out:
             result = {"status": "timeout", "limit_hit": {"kind": "wall_time", "limit": timeout}}
         elif result_file.exists():
             result = json.loads(result_file.read_text(encoding="utf-8"))
