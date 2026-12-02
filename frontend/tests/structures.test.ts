@@ -161,3 +161,12 @@ describe('sets', () => {
     expect(cardRows({ type: 'Bag', items: [scalar(1), scalar(2)], length: 2 }).map((r) => r.label)).toEqual(['[0]', '[1]']);
   });
 });
+
+describe('maps', () => {
+  it('a C++ map with all its entries shown claims none are missing', () => {
+    const s = (v: string | number) => ({ kind: 'scalar' as const, type: typeof v === 'string' ? 'std::string' : 'int', value: v });
+    const map = { type: 'dict', entries: [[s('ada'), s(36)], [s('bob'), s(25)]] as [ReturnType<typeof s>, ReturnType<typeof s>][], length: 2 };
+    expect(cardRows(map).map((r) => r.note ?? '')).toEqual(['', '']);
+    expect(cardRows({ ...map, length: 5, truncated: true }).at(-1)!.note).toBe('3 more not captured');
+  });
+});

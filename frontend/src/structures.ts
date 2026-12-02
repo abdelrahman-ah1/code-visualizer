@@ -127,7 +127,8 @@ export const cloneLayoutState = (st: LayoutState): LayoutState => ({
 interface Structure { kind: 'list' | 'array'; ids: string[]; type: string; end?: SceneLane['end']; endTo?: string }
 
 export const arrayOmitted = (n: HeapNode) => {
-  const shown = n.items?.length ?? 0;
+  // Items for arrays and lists, entries for maps (a C++ std::map carries a length too: its entries all count as shown).
+  const shown = n.items?.length ?? n.entries?.length ?? 0;
   return Math.max(0, (n.length ?? shown) - shown, n.truncated && (n.length ?? 0) <= shown ? 1 : 0);
 };
 
