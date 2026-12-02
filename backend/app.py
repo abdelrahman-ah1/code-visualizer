@@ -1,12 +1,14 @@
-"""M4 local backend: a thin FastAPI layer over trace_capture.capture().
+"""Backend: a thin FastAPI layer over the recorders (trace_capture.capture(), cpp_trace.capture_cpp()).
 
-What it does: receive source code, run the existing tracer once, return the trace JSON.
-What it does NOT do: lay anything out, keep state between requests, or sandbox code.
+What it does: receive source code, run the recorder once, return the trace JSON.
+What it does NOT do: lay anything out or keep state between requests.
 
-LOCAL ONLY, TRUSTED PROGRAMS ONLY. Traced code runs as your OS user and can read files and
-use the network. Start it bound to 127.0.0.1 (see README) and never expose it publicly.
-Because a web page you visit could try to POST code to localhost, every /api request is
-checked for a local Host header and, when present, an allowed Origin (see guard() below).
+Two ways to run it (see README):
+- Local (default): bound to 127.0.0.1 for one person. Because a web page you visit could try to POST code to localhost,
+  every /api request needs a local Host header, an allowed Origin when present, and this session's token.
+- Public (CODEVIZ_PUBLIC=1): a server for anyone. Every run is sandboxed (sandbox.py; the server will not start without
+  a working sandbox), each visitor gets a limited number of runs, runs wait briefly in a queue when all slots are busy,
+  and the built frontend is served from the same address.
 """
 import asyncio
 import hmac
@@ -36,6 +38,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from trace_capture import capture, count  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version  # noqa: E402
+import sandbox  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -46,7 +49,14 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DEFAULT_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173",
                    "http://127.0.0.1:4173", "http://localhost:4173"]
 MAX_BODY_BYTES = 300_000          # source is capped at 64 KiB and stdin at 8 KiB by capture()
-MAX_CONCURRENT_RUNS = int(os.environ.get("CODEVIZ_MAX_RUNS", "2"))
+PUBLIC = os.environ.get("CODEVIZ_PUBLIC", "").strip().lower() in ("1", "true", "yes", "on")
+# Runs at once on the whole server: 2 keeps a laptop responsive; a public server uses its processors.
+MAX_CONCURRENT_RUNS = int(os.environ.get("CODEVIZ_MAX_RUNS") or (max(2, os.cpu_count() or 2) if PUBLIC else 2))
+# Public only: how long a run waits for a free slot before "busy", runs at once per visitor, runs per visitor per minute.
+QUEUE_SECONDS = float(os.environ.get("CODEVIZ_QUEUE_SECONDS") or (20 if PUBLIC else 0))
+RUNS_PER_CLIENT = int(os.environ.get("CODEVIZ_RUNS_PER_CLIENT") or 2)
+RUNS_PER_MINUTE = int(os.environ.get("CODEVIZ_RUNS_PER_MINUTE") or 60)
+STATIC_DIR = Path(os.environ.get("CODEVIZ_STATIC") or ROOT / "frontend" / "dist")
 
 
 log = logging.getLogger("codeviz.backend")
@@ -102,6 +112,15 @@ def acquire_token_file(path):
 
 @asynccontextmanager
 async def lifespan(_app):
+    if PUBLIC:
+        # Nothing to share with a local proxy: no token. But never run strangers' code outside the sandbox.
+        if not sandbox.works() or sandbox.mode() == "off":
+            raise RuntimeError("CODEVIZ_PUBLIC=1 needs a working sandbox, and bubblewrap cannot start one here "
+                               "(see backend/README.md, Deploying). The server will not start without it.")
+        os.environ["CODEVIZ_SANDBOX"] = "on"     # and if it stops working later, runs are refused, never unsandboxed
+        _app.state.token = None
+        yield
+        return
     token, fd = acquire_token_file(token_path())
     _app.state.token = token
     try:
@@ -123,9 +142,21 @@ def fail(status, code, message):
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
+def same_origin(request: Request, origin: str):
+    """Is `origin` the address this request was sent to (the page this server serves)?"""
+    parts = urlsplit(origin)
+    return bool(parts.netloc) and parts.netloc.lower() == (request.headers.get("host") or "").lower()
+
+
 def refusal(request: Request):
-    """Why this request is refused (a JSON error response), or None. CSRF / DNS-rebinding defence: only requests that
-    came from a local page, with this session's token, get through."""
+    """Why this request is refused (a JSON error response), or None. Local mode: a CSRF / DNS-rebinding defence, so only
+    requests that came from a local page, with this session's token, get through. Public mode: pages on other sites
+    (other Origins) cannot use this server from their visitors' browsers."""
+    if PUBLIC:
+        origin = request.headers.get("origin")
+        if origin is not None and not same_origin(request, origin) and origin not in allowed_origins():
+            return fail(403, "bad_origin", "This page is not allowed to call this server.")
+        return body_refusal(request)
     host = urlsplit("//" + (request.headers.get("host") or "")).hostname  # drops the port, handles [::1]
     if host not in LOCAL_HOSTS:
         return fail(403, "bad_host", "This server only answers requests addressed to localhost.")
@@ -137,6 +168,10 @@ def refusal(request: Request):
             (request.headers.get(TOKEN_HEADER) or "").encode(), token.encode()):
         return fail(401, "bad_token", "Missing or wrong session token. Use the page served by npm run dev "
                                       "(or npm run preview) from this repository, and restart both after restarting the backend.")
+    return body_refusal(request)
+
+
+def body_refusal(request: Request):
     if request.method == "POST":
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             return fail(415, "bad_content_type", "Send application/json.")
@@ -155,10 +190,24 @@ class Guard:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
+            if PUBLIC:
+                send = with_security_headers(send)
             refused = refusal(Request(scope))
             if refused is not None:
                 return await refused(scope, receive, send)
         await self.app(scope, receive, send)
+
+
+SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"),
+                    (b"x-frame-options", b"DENY"), (b"content-security-policy", b"frame-ancestors 'none'")]
+
+
+def with_security_headers(send):
+    async def wrapped(message):
+        if message["type"] == "http.response.start":
+            message = dict(message, headers=[*message.get("headers", []), *SECURITY_HEADERS])
+        await send(message)
+    return wrapped
 
 
 app.add_middleware(Guard)   # added after GZip, so it runs first, as the decorator did
@@ -217,7 +266,8 @@ def cpp_status():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status()}
+    return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
+            "public": PUBLIC, "sandbox": sandbox.status()}
 
 
 def title_of(stem: str) -> str:
@@ -240,6 +290,73 @@ def examples():
             items.append({"id": "cpp_" + path.stem, "title": "C++ " + title_of(path.stem), "source": path.read_text(encoding="utf-8"),
                           "stdin": "", "language": "cpp"})
     return {"examples": items}
+
+
+class Visitors:
+    """Public mode: how many runs each visitor (client address) has going and has started in the last minute. Behind a
+    proxy, start uvicorn with --proxy-headers --forwarded-allow-ips=<the proxy> so the address is the visitor's."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.running = {}
+        self.recent = {}
+
+    def admit(self, who):
+        """None when `who` may start a run now (and it is counted), else the error response."""
+        now = time.monotonic()
+        with self.lock:
+            times = [t for t in self.recent.get(who, []) if now - t < 60]
+            if len(times) >= RUNS_PER_MINUTE:
+                self.recent[who] = times
+                return fail(429, "rate_limited", f"You started {RUNS_PER_MINUTE} runs in the last minute. Wait a moment and try again.")
+            if self.running.get(who, 0) >= RUNS_PER_CLIENT:
+                return fail(429, "busy", f"You already have {RUNS_PER_CLIENT} runs going. Wait for one to finish.")
+            times.append(now)
+            self.recent[who] = times
+            self.running[who] = self.running.get(who, 0) + 1
+            if len(self.recent) > 10000:                 # forget visitors who have been quiet for a minute
+                self.recent = {k: v for k, v in self.recent.items() if v and now - v[-1] < 60 or k in self.running}
+            return None
+
+    def leave(self, who):
+        with self.lock:
+            left = self.running.get(who, 1) - 1
+            if left > 0:
+                self.running[who] = left
+            else:
+                self.running.pop(who, None)
+
+
+_visitors = Visitors()
+
+
+def client_of(request: Request):
+    return request.client.host if request.client else "unknown"
+
+
+async def take_slot(request: Request):
+    """Start a run: None when it may go (call give_slot afterwards), else the error response. Local mode: a free slot or
+    429 at once. Public mode: the visitor's own limits first, then a wait of up to QUEUE_SECONDS for a free slot, given up
+    when the browser leaves."""
+    if sandbox.refused():
+        return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
+    if PUBLIC:
+        refused = _visitors.admit(client_of(request))
+        if refused is not None:
+            return refused
+    deadline = time.monotonic() + QUEUE_SECONDS
+    while not _slots.acquire(blocking=False):
+        if time.monotonic() >= deadline or await request.is_disconnected():
+            if PUBLIC:
+                _visitors.leave(client_of(request))
+            return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
+        await asyncio.sleep(0.1)
+    return None
+
+
+def give_slot(request: Request):
+    _slots.release()
+    if PUBLIC:
+        _visitors.leave(client_of(request))
 
 
 async def run_cancellable(request: Request, work):
@@ -270,8 +387,9 @@ async def trace(req: TraceRequest, request: Request):
     status inside the trace: a run that failed is still a recording the UI can replay.
     HTTP errors are reserved for requests that never reached the tracer.
     """
-    if not _slots.acquire(blocking=False):
-        return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
+    refused = await take_slot(request)
+    if refused is not None:
+        return refused
     try:
         started = time.perf_counter()
         try:
@@ -281,6 +399,8 @@ async def trace(req: TraceRequest, request: Request):
             else:
                 result = await run_cancellable(request, lambda cancel: capture(
                     req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled, start_line=req.start_line, cancel=cancel))
+        except sandbox.SandboxUnavailable:
+            return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
         except ValueError as exc:  # size limits checked in bytes by the launchers
             return fail(413, "too_large", str(exc))
         except Exception as exc:  # a launcher bug must not take the server down: report it, stay up
@@ -291,7 +411,7 @@ async def trace(req: TraceRequest, request: Request):
         body = result if isinstance(result, str) else json.dumps(result, ensure_ascii=True, allow_nan=False)
         encoded = time.perf_counter()
     finally:
-        _slots.release()
+        give_slot(request)
     timing = f"capture;dur={(captured - started) * 1000:.1f}, encode;dur={(encoded - captured) * 1000:.1f}"
     return Response(body, media_type="application/json",
                     headers={"Server-Timing": timing, "Cache-Control": "no-store"})
@@ -303,17 +423,26 @@ async def count_run(req: CountRequest, request: Request):
 
     The growth estimate calls this once per input size. Like /api/trace, a program's own failure (an exception, a
     timeout, a crash) comes back as HTTP 200 with that status; HTTP errors are for requests that never ran."""
-    if not _slots.acquire(blocking=False):
-        return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
+    refused = await take_slot(request)
+    if refused is not None:
+        return refused
     try:
         if req.language == "cpp":
             return await run_cancellable(request, lambda cancel: count_cpp(req.source, req.stdin, req.timeout, cancel=cancel))
         return await run_cancellable(request, lambda cancel: count(req.source, req.stdin, req.timeout, req.max_lines, cancel=cancel))
+    except sandbox.SandboxUnavailable:
+        return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
     except ValueError as exc:
         return fail(413, "too_large", str(exc))
     except Exception as exc:  # a launcher bug must not take the server down
         log.exception("Counter failed (language=%s)", req.language)
         return fail(500, "counter_failed", f"The counter failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
     finally:
-        _slots.release()
+        give_slot(request)
 
+
+# Public mode: the built frontend (npm run build) from the same address, so the page and /api share one origin. Mounted
+# last, so every /api route above wins.
+if PUBLIC and STATIC_DIR.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")

@@ -13,9 +13,14 @@ jobs:
       # System Python 3.12, not setup-python: setup-python puts its own libpython on LD_LIBRARY_PATH, and Ubuntu's gdb
       # then runs its embedded Python against a mixed install: every C++ trace died with "No module named 'math'".
       # g++-11 and g++-14 next to Ubuntu's default g++ 13: the C++ step test runs with each (see CPP_LIMITS.md).
-      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv g++-11 g++-14
+      - run: sudo apt-get update && sudo apt-get install -y g++ gdb python3-venv g++-11 g++-14 bubblewrap
+      # bubblewrap sandboxes every run (sandbox.py). Ubuntu 24.04 restricts the user namespaces it needs; allow them.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt pytest
+      # CODEVIZ_SANDBOX=on: every test runs sandboxed, and the sandbox tests fail instead of being skipped if it breaks.
       - run: .venv/bin/python -m pytest -q test_trace.py backend/tests
+        env:
+          CODEVIZ_SANDBOX: 'on'
       # The bundled example recordings must be exactly what today's tracer records (docs/DEMO.md relies on them).
       - run: .venv/bin/python make_examples.py --check
       # A C++ recording must contain the same steps whichever g++ compiled the program.

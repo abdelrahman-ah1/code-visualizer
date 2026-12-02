@@ -2,7 +2,7 @@
 
 A small FastAPI server that runs the existing tracer once and returns the trace JSON. It does no layout and keeps no state. The browser replays the result.
 
-**Local use only, trusted programs only.** Traced code runs as your user and can read files and use the network. The server binds to `127.0.0.1`, refuses any request whose Host or Origin is not local, and is not a sandbox. Never expose it publicly, never bind it to `0.0.0.0`, never run other people's code.
+**Two modes.** *Local* (the default) is for one person on their own computer: the server binds to `127.0.0.1`, refuses any request whose Host or Origin is not local, and needs this session's token. *Public* (`CODEVIZ_PUBLIC=1`, see [Deploying](#deploying)) is a server for anyone: every run is sandboxed, visitors are limited, and the server will not start without a working sandbox. Runs are sandboxed in local mode too whenever bubblewrap is installed ([Sandbox](#sandbox)); without it, local runs can read your files and use the network, so run only trusted programs.
 
 ## Run it
 
@@ -59,6 +59,56 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, a
   server notices within about 0.2 s and kills the program's process group: the compiler, gdb, the memory-check run or the
   Python worker. The run slot is free at once instead of at the time limit. (The guard is a plain ASGI middleware for
   this: Starlette's `@app.middleware` wrapper hid the disconnect from the endpoint.)
+
+## Sandbox
+
+Every program a run starts goes through [bubblewrap](https://github.com/containers/bubblewrap) (`sandbox.py`): the
+user's program, and the tools that read it (the compiler, gdb, objdump, gcov, the Python worker). Inside:
+
+- **no network** (an empty network namespace)
+- **no files but its own run**: read-only system folders (`/usr`, the Python install) and a few `/etc` files the linker
+  and compiler read; no home folders, no repository, no token file. Only the run's own folders (and, for a compile, its
+  build folder) are writable, plus an empty private `/tmp`
+- **its own processes only** (pid namespace, new session, all capabilities dropped); everything dies with the run
+- the existing limits stay: CPU time, memory and file size (rlimits), the time limit, and a kill of the whole run
+
+`CODEVIZ_SANDBOX`: `auto` (default: sandbox when bubblewrap works here), `on` (always; runs are refused with
+503 `sandbox_unavailable` if it stops working), `off`. `/api/health` reports `sandbox: {mode, active}`. Install with
+`sudo apt install bubblewrap`. On Ubuntu 24.04 and later, unprivileged user namespaces are restricted by AppArmor; allow
+them with `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` (or run as root, as in a container).
+`backend/tests/test_sandbox.py` checks that a Python and a C++ program cannot connect out, read a file outside the run,
+write outside it, or see other processes, and that the compiler cannot `#include` a secret file.
+
+## Deploying
+
+For a public server, use the `Dockerfile` at the repository root. It builds the frontend and serves it from the backend
+(one address for the page and `/api`), with g++, gdb and bubblewrap installed, as a non-root user, in public mode.
+
+```sh
+docker build -t code-visualizer .
+docker run -p 8000:8000 --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+           --security-opt systempaths=unconfined \
+           --memory 4g --pids-limit 512 --read-only --tmpfs /tmp:size=2g,exec code-visualizer
+```
+
+The `--security-opt` let bubblewrap make its namespaces and mount a fresh `/proc` for each run inside the container
+(Docker's default seccomp and AppArmor profiles block namespaces, and its masked `/proc` paths block the mount); each
+run is then in its own sandbox, and the server will not start if it is not. `--memory` and `--pids-limit` cap the whole server (runs have their own
+limits, but many at once add up). Put it behind an HTTPS proxy or load balancer, and set `FORWARDED_ALLOW_IPS` to the
+proxy's address so the per-visitor limits see the visitor's address, not the proxy's. One container serves a few runs
+at once per processor; for more traffic run more containers.
+
+What public mode (`CODEVIZ_PUBLIC=1`) changes:
+
+| | Local | Public |
+|---|---|---|
+| Who may call it | localhost pages with the session token | anyone; pages on other sites (another `Origin`) are refused, except those in `CODEVIZ_ORIGINS` |
+| Sandbox | when available | required: the server does not start without it |
+| Runs at once (`CODEVIZ_MAX_RUNS`) | 2 | the number of processors (at least 2) |
+| When all are busy | 429 at once | waits up to `CODEVIZ_QUEUE_SECONDS` (20) for a slot, then 429 |
+| Per visitor | no limit | `CODEVIZ_RUNS_PER_CLIENT` (2) at once, `CODEVIZ_RUNS_PER_MINUTE` (60); then 429 `busy` / `rate_limited` |
+| Frontend | the Vite dev or preview server | `frontend/dist` (or `CODEVIZ_STATIC`) from the same address |
+| Headers | | `nosniff`, `no-referrer`, no framing |
 
 ## Tests and measurements
 
