@@ -251,7 +251,7 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
             <title>{`${node.type} ${id}${node.address ? ` at ${node.address}` : ''}${node.freed ? ' (freed)' : ''}${accessClause({ ids: [id] }, event)}`}</title>
             {tag && <Tag names={tag}/>}
             <g key={m ? `${m}${event.step}` : 's'} className={m}>
-              <rect className={`node-box card-box${node.freed ? ' freed' : ''}`} width={b.w} height={b.h} rx="8"/>
+              <rect className={`node-box card-box${node.freed ? ' freed' : ''}`} width={b.w} height={b.h} rx="10"/>
               <text className="card-head" x="8" y="17">{clipText(`${id} ${node.type}`, 17)}{node.freed ? ' (freed)' : ''}</text>
               <line className="node-divider" x1="0" x2={b.w} y1={CARD.head - 4} y2={CARD.head - 4} />
               {rows.map((r, i) => { const isRef = r.value?.kind === 'ref', ok = isRef && !!scene.boxes[(r.value as { id: string }).id];

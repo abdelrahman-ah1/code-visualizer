@@ -43,7 +43,8 @@ The design in four points (the full version, with the reasons and the alternativ
 - **How the work grows** (in the Cost tab): pick which number in the code is the input size and press **Measure growth**. The program runs again at sizes 1, 2, 3, 4, 6, 8 ... in a fast counting mode that records nothing, and the result is a chart, a table and the closest curve (n, n log n, n², n³, log n, constant, or exponential with its measured base). It says when it cannot tell two curves apart or when none fits. Python and C++ (counted with gcov). It reruns your program, so use it only on programs that are safe to rerun.
 - **Start at line** (beside the limits, before you record): record only from the first time a chosen line is about to run. Everything before it runs at full speed, unrecorded, so a long set-up loop no longer uses up the event limit, and the first step shows the state it left. Python and C++.
 - **Details tabs**: Heap, Call stack, Call tree, Cost, Watch, **Predict** (guess the next step before you see it, with a running score kept for the whole recording) and Findings (crashes, sanitizer reports, limits).
-- **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** open a recording instantly without the backend.
+- **ⓘ notes** keep longer explanations out of the way until asked for; on the first screen, **example cards** (each with a small drawing of its idea) open a recording instantly without the backend.
+- **Growth on a log scale**: once the counts span more than a hundredfold the growth chart switches to a log scale, where an exponential is a straight line; **Log scale** switches it back.
 
 ## Quick start
 

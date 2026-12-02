@@ -17,7 +17,10 @@ export async function buildTemplate(root: string): Promise<string> {
   });
   const outputs = (Array.isArray(result) ? result : [result as { output: unknown[] }]).flatMap((r) => (r as { output: { type: string; fileName: string; code?: string; source?: string | Uint8Array }[] }).output);
   const js = outputs.filter((o) => o.type === 'chunk').map((o) => o.code ?? '').join('\n').replace(/<\/script/gi, '<\\/script');
-  const css = outputs.filter((o) => o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n').replace(/<\/style/gi, '<\\/style');
+  // The app's bundled fonts are separate files, and the session page may load nothing: drop their @font-face rules so the
+  // page falls back to system fonts quietly instead of asking for files its Content-Security-Policy refuses.
+  const css = outputs.filter((o) => o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n')
+    .replace(/@font-face\s*\{[^}]*\}/g, '').replace(/<\/style/gi, '<\\/style');
   return `<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="${CSP}"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Code Visualizer | Shared session</title><style>${css}</style></head><body><div id="root"></div>${SESSION_MARKER}<script type="module">${js}</script></body></html>`;
 }
 

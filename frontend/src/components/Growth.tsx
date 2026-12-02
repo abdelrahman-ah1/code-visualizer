@@ -10,16 +10,18 @@ import { Info } from './Info';
 interface Run { n: number; status: string; lines: number | null; calls: number | null; ms: number; error?: string }
 type Metric = 'lines' | 'calls';
 const MAX_RUNS = 24, SLOW_RUN_MS = 2500, BUDGET_MS = 30000;
-const fmt = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v.toLocaleString());
+// 1,000 · 10k · 2.5M · 1B: short labels, a decimal only when it says something (1M, not 1.0M).
+const short = (x: number) => (Number.isInteger(x) || x >= 10 ? String(Math.round(x)) : x.toFixed(1));
+const fmt = (v: number) => (v >= 1e9 ? `${short(v / 1e9)}B` : v >= 1e6 ? `${short(v / 1e6)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v.toLocaleString());
 
 export function Growth({ trace }: { trace: Trace }) {
   const language = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'cpp' : 'python';
   const candidates = useMemo(() => findSizeLiterals(trace.source, language), [trace.source, language]);
   const [pick, setPick] = useState(0), [runs, setRuns] = useState<Run[]>([]), [running, setRunning] = useState(false);
-  const [note, setNote] = useState(''), [metric, setMetric] = useState<Metric>('lines');
+  const [note, setNote] = useState(''), [metric, setMetric] = useState<Metric>('lines'), [logPick, setLogPick] = useState<boolean | null>(null);
   const [backend, setBackend] = useState<'checking' | 'online' | 'offline' | 'no-cpp'>('checking');
   const stopped = useRef(false);
-  useEffect(() => { setPick(0); setRuns([]); setNote(''); stopped.current = true; }, [trace]);
+  useEffect(() => { setPick(0); setRuns([]); setNote(''); setLogPick(null); stopped.current = true; }, [trace]);
   useEffect(() => {
     let live = true;
     fetch('/api/health').then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -65,6 +67,10 @@ export function Growth({ trace }: { trace: Trace }) {
   const ok = runs.filter((r) => r.status === 'ok' && r[metric] !== null);
   const growth = useMemo(() => (ok.length ? fitGrowth(ok.map((r) => ({ n: r.n, work: r[metric] as number }))) : null), [runs, metric]); // eslint-disable-line react-hooks/exhaustive-deps
   const word = metric === 'lines' ? 'lines run' : 'calls';
+  // A log scale by default once the counts span more than a hundredfold: then an exponential is a straight line and
+  // the small sizes stay visible. The reader can switch it either way.
+  const values = ok.map((r) => r[metric] as number).filter((v) => v > 0);
+  const log = logPick ?? (values.length > 1 && Math.max(...values) / Math.max(1, Math.min(...values)) > 100);
 
   return <div className="growth" data-testid="growth">
     <h3>How the work grows <Info label="About the growth estimate">Runs this program again with the chosen number replaced by 1, 2, 3, 4,
@@ -82,12 +88,13 @@ export function Growth({ trace }: { trace: Trace }) {
             : <button type="button" className="primary" data-testid="growth-run" disabled={backend !== 'online'} onClick={() => void measure()}>Measure growth</button>}
           {ok.length > 0 && <div className="growth-metric" role="group" aria-label="Measure">
             {(['lines', 'calls'] as const).map((m) => <button type="button" key={m} aria-pressed={metric === m} onClick={() => setMetric(m)}>{m === 'lines' ? 'Lines run' : 'Calls'}</button>)}</div>}
+          {ok.length >= 2 && <button type="button" aria-pressed={log} data-testid="growth-log" onClick={() => setLogPick(!log)}>Log scale</button>}
         </div>
         <p className="growth-warn">Runs this program again at each size, up to {MAX_RUNS} times{language === 'cpp' ? ', each compiled and run natively' : ''}. Use it only on programs that are safe to rerun.</p>
         {running && <p className="growth-msg" role="status" data-testid="growth-progress">Running… {runs.length} size{runs.length === 1 ? '' : 's'} so far{runs.length ? `, last n = ${runs[runs.length - 1].n}` : ''}.</p>}
         {note && <p className="growth-msg" data-testid="growth-note">{note}</p>}
         {growth && !running && <Verdict growth={growth} word={word} sizes={ok.map((r) => r.n)}/>}
-        {growth && ok.length >= 2 && <Chart points={ok.map((r) => ({ n: r.n, work: r[metric] as number }))} fit={growth.enough && !growth.poor ? growth.best : null} word={word}/>}
+        {growth && ok.length >= 2 && <Chart points={ok.map((r) => ({ n: r.n, work: r[metric] as number }))} fit={growth.enough && !growth.poor ? growth.best : null} word={word} log={log}/>}
         {runs.length > 0 && <div className="growth-table-wrap"><table className="cost-table" data-testid="growth-table">
           <thead><tr><th scope="col">n</th><th scope="col">Lines run</th><th scope="col">Calls</th><th scope="col">Time</th><th scope="col">Result</th></tr></thead>
           <tbody>{runs.map((r) => <tr key={r.n}><th scope="row">{r.n}</th><td>{r.lines === null ? '' : r.lines.toLocaleString()}</td>
@@ -102,9 +109,10 @@ function Verdict({ growth, word, sizes }: { growth: NonNullable<ReturnType<typeo
   if (!growth.enough) return <p className="growth-verdict" data-testid="growth-verdict">Not enough sizes ran to estimate a curve (at least 4 are needed).</p>;
   const exp = growth.exponent !== undefined ? `about n^${growth.exponent.toFixed(2)}` : '';
   return <div className="growth-verdict" data-testid="growth-verdict">
+    <p className="growth-eyebrow">Estimate</p>
     {growth.poor
-      ? <p><b>No simple curve fits well.</b> Measured over the larger sizes, the {word} grow {exp}.</p>
-      : <p>The {word} grow like <b>{modelName(growth.best)}</b>{growth.close ? <> (or {modelName(growth.close)}: the sizes run cannot tell them apart)</> : null}.</p>}
+      ? <><p className="growth-model">No simple curve</p><p>Measured over the larger sizes, the {word} grow {exp}.</p></>
+      : <><p className="growth-model">{modelName(growth.best)}</p><p>The {word} grow like {modelName(growth.best)}{growth.close ? <> (or {modelName(growth.close)}: the sizes run cannot tell them apart)</> : null}.</p></>}
     <p className="growth-detail">
       {growth.best.model === 'exponential' && !growth.poor
         ? `Each +1 to n multiplies the ${word} by about ×${growth.best.base!.toFixed(2)}. `
@@ -113,19 +121,23 @@ function Verdict({ growth, word, sizes }: { growth: NonNullable<ReturnType<typeo
   </div>;
 }
 
-function Chart({ points, fit, word }: { points: { n: number; work: number }[]; fit: Fit | null; word: string }) {
-  const W = 380, H = 180, L = 52, R = 12, T = 10, B = 28;
+function Chart({ points, fit, word, log }: { points: { n: number; work: number }[]; fit: Fit | null; word: string; log: boolean }) {
+  const W = 420, H = 200, L = 52, R = 14, T = 12, B = 28;
   const maxN = Math.max(...points.map((p) => p.n)), minN = Math.min(...points.map((p) => p.n)), maxY = Math.max(1, ...points.map((p) => p.work));
-  const sx = (n: number) => L + (n / maxN) * (W - L - R), sy = (y: number) => H - B - (Math.min(y, maxY * 1.15) / maxY) * (H - B - T);
+  const decades = Math.max(1, Math.ceil(Math.log10(maxY)));
+  const sx = (n: number) => L + (n / maxN) * (W - L - R);
+  const sy = log ? (y: number) => H - B - (Math.log10(Math.max(1, Math.min(y, 10 ** decades))) / decades) * (H - B - T)
+    : (y: number) => H - B - (Math.min(y, maxY * 1.15) / maxY) * (H - B - T);
   const curve = fit ? Array.from({ length: 81 }, (_, k) => minN + ((maxN - minN) * k) / 80)
-    .map((n, k) => `${k ? 'L' : 'M'} ${sx(n).toFixed(1)} ${sy(Math.max(0, fit.predict(n))).toFixed(1)}`).join(' ') : '';
-  return <svg className="growth-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${word} against n for ${points.length} sizes`} data-testid="growth-chart">
-    <line className="axis" x1={L} y1={H - B} x2={W - R} y2={H - B}/><line className="axis" x1={L} y1={T} x2={L} y2={H - B}/>
-    <text className="tick" x={L - 6} y={H - B + 4} textAnchor="end">0</text>
-    <text className="tick" x={L - 6} y={T + 8} textAnchor="end">{fmt(maxY)}</text>
+    .map((n, k) => `${k ? 'L' : 'M'} ${sx(n).toFixed(1)} ${sy(Math.max(log ? 1 : 0, fit.predict(n))).toFixed(1)}`).join(' ') : '';
+  const grid = log ? Array.from({ length: decades + 1 }, (_, k) => 10 ** k) : [0, maxY];
+  return <svg className="growth-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${word} against n for ${points.length} sizes${log ? ', log scale' : ''}`} data-testid="growth-chart" data-scale={log ? 'log' : 'linear'}>
+    {grid.map((g) => <g key={g}><line className="grid" x1={L} y1={sy(g)} x2={W - R} y2={sy(g)}/>
+      <text className="tick" x={L - 8} y={sy(g) + 4} textAnchor="end">{fmt(g)}</text></g>)}
     <text className="tick" x={W - R} y={H - 8} textAnchor="end">n = {maxN}</text>
-    <text className="tick" x={L} y={H - 8}>{word}</text>
+    <text className="tick" x={L} y={H - 8}>{word}{log ? ', log scale' : ''}</text>
     {fit && <path className="fit" d={curve}/>}
-    {points.map((p) => <circle key={p.n} cx={sx(p.n)} cy={sy(p.work)} r={3.5}><title>{`n = ${p.n}: ${p.work.toLocaleString()} ${word}`}</title></circle>)}
+    <polyline className="series" points={points.map((p) => `${sx(p.n).toFixed(1)},${sy(p.work).toFixed(1)}`).join(' ')}/>
+    {points.map((p) => <circle key={p.n} cx={sx(p.n)} cy={sy(p.work)} r={4}><title>{`n = ${p.n}: ${p.work.toLocaleString()} ${word}`}</title></circle>)}
   </svg>;
 }

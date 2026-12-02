@@ -11,7 +11,7 @@ test('a dark system opens dark; a pick is remembered after reload', async ({ pag
   await page.getByRole('button', { name: 'Light mode', exact: true }).click();
   await expect(page.locator('main')).toHaveAttribute('data-theme', 'light');
   expect(await scheme(page)).toBe('light');
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(241, 245, 246)');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(246, 247, 249)');
   await page.reload();
   await expect(page.locator('main')).toHaveAttribute('data-theme', 'light');
 });
