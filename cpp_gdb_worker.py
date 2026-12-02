@@ -391,10 +391,37 @@ class Encoder:
             data = bytes(gdb.selected_inferior().read_memory(a, n))
         except (gdb.error, TypeError, ValueError, OverflowError):
             return False
+        found = []
         for i in range(0, n - 7, 8):
             rec = ALLOCS.find(int.from_bytes(data[i:i + 8], "little"))
             if rec is not None and not rec["freed"]:
                 self.owned.add(rec["start"])
+                found.append(rec)
+        self.own_inner(found)
+
+    def own_inner(self, queue, budget=256):
+        """Blocks reached only through a library object's own blocks: a deque's chunks (through its map), the element
+        nodes of an unordered_map or list after the first, the nodes of a set/map tree below the root. They belong to the
+        library object too, so they are not drawn as raw "untyped block" bytes beside it.
+
+        Followed only into blocks never seen through a typed pointer: a program's own objects (a Node reached through a
+        Node*) are always typed, so they are never claimed this way, even when a container holds pointers to them (a
+        vector<Node*>, or a stale pointer left in a vector's spare capacity). Bounded: at most `budget` blocks per object,
+        at most 4 KiB read from each."""
+        inferior = gdb.selected_inferior()
+        while queue and budget > 0:
+            rec = queue.pop()
+            try:
+                data = bytes(inferior.read_memory(rec["start"], min(rec["size"], 4096)))
+            except gdb.error:
+                continue
+            for i in range(0, len(data) - 7, 8):
+                inner = ALLOCS.find(int.from_bytes(data[i:i + 8], "little"))
+                if (inner is None or inner["freed"] or inner["start"] in self.owned or inner["serial"] in KNOWN_TYPES):
+                    continue
+                self.owned.add(inner["start"])
+                queue.append(inner)
+                budget -= 1
 
     def vector_uninitialised(self, val, items):
         """True when a std::vector's words cannot be a constructed vector: begin <= end <= capacity-end must hold and the
