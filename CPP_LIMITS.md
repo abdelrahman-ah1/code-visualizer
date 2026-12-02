@@ -81,8 +81,14 @@ unsupported visualization (opaque nodes, truncation markers), and undetectable l
   The checker is skipped when compilation fails.
 
 ## Visualization limits
-std::string is shown as a value and std::vector as an array (libstdc++ pretty printers, experimental).
-Other STL types (map, set, list, unique_ptr...) are opaque. Limits: 32 frames, 300 heap nodes, 40 items per node, 40 locals.
+std::string and std::string_view are shown as values; std::vector, std::array and std::bitset (bit 0 first) as arrays;
+std::map, multimap and unordered_map as key/value cards; std::set, multiset, unordered_set, list, forward_list and
+deque as item cards; std::queue, stack and priority_queue through their underlying container; std::pair (first, second),
+std::tuple ([0], [1], ...), std::optional (value, or has_value false) and std::variant (index, value) as small cards.
+std::unique_ptr, shared_ptr and weak_ptr are drawn as the pointer they manage (an arrow to the object). A pointer to a
+polymorphic base class is followed as the object's real type, so it leads to the same box as the object.
+Read from libstdc++'s layout and pretty printers on x86-64. Other library types are opaque ("contents not captured").
+Limits: 32 frames, 300 heap nodes, 40 items per node, 40 locals.
 Structs the C or C++ library keeps to itself are drawn as closed boxes ("contents not captured"), not field by field: a
 name reserved for the implementation (`_IO_FILE` behind `FILE*`) that the user's file does not define, a type defined
 only in another file's debug information, and a type that is declared but never defined. The user's own structs stay

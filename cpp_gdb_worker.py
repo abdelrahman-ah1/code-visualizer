@@ -303,6 +303,7 @@ def printer_for(val):
 
 LIB_MAPS = {"std::map", "std::unordered_map", "std::multimap"}
 LIB_SEQS = {"std::set", "std::multiset", "std::unordered_set", "std::list", "std::deque", "std::forward_list"}
+LIB_VALUES = {"std::array", "std::pair", "std::tuple", "std::bitset", "std::optional", "std::variant"}   # small value types (library_value)
 LIB_ADAPTERS = {"std::queue", "std::stack", "std::priority_queue"}   # container adaptors: captured through their underlying container `c`
 KNOWN_TYPES = {}   # allocation serial -> gdb type last seen through a typed pointer
 
@@ -391,10 +392,37 @@ class Encoder:
             data = bytes(gdb.selected_inferior().read_memory(a, n))
         except (gdb.error, TypeError, ValueError, OverflowError):
             return False
+        found = []
         for i in range(0, n - 7, 8):
             rec = ALLOCS.find(int.from_bytes(data[i:i + 8], "little"))
             if rec is not None and not rec["freed"]:
                 self.owned.add(rec["start"])
+                found.append(rec)
+        self.own_inner(found)
+
+    def own_inner(self, queue, budget=256):
+        """Blocks reached only through a library object's own blocks: a deque's chunks (through its map), the element
+        nodes of an unordered_map or list after the first, the nodes of a set/map tree below the root. They belong to the
+        library object too, so they are not drawn as raw "untyped block" bytes beside it.
+
+        Followed only into blocks never seen through a typed pointer: a program's own objects (a Node reached through a
+        Node*) are always typed, so they are never claimed this way, even when a container holds pointers to them (a
+        vector<Node*>, or a stale pointer left in a vector's spare capacity). Bounded: at most `budget` blocks per object,
+        at most 4 KiB read from each."""
+        inferior = gdb.selected_inferior()
+        while queue and budget > 0:
+            rec = queue.pop()
+            try:
+                data = bytes(inferior.read_memory(rec["start"], min(rec["size"], 4096)))
+            except gdb.error:
+                continue
+            for i in range(0, len(data) - 7, 8):
+                inner = ALLOCS.find(int.from_bytes(data[i:i + 8], "little"))
+                if (inner is None or inner["freed"] or inner["start"] in self.owned or inner["serial"] in KNOWN_TYPES):
+                    continue
+                self.owned.add(inner["start"])
+                queue.append(inner)
+                budget -= 1
 
     def vector_uninitialised(self, val, items):
         """True when a std::vector's words cannot be a constructed vector: begin <= end <= capacity-end must hold and the
@@ -554,6 +582,24 @@ class Encoder:
                 body = text[1:end] if end > 0 else text[1:]
                 return {"kind": "scalar", "type": "std::string", "value": body.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\"),
                         "truncated": text.endswith("...")}
+        if code == gdb.TYPE_CODE_STRUCT and tname.startswith(("std::unique_ptr<", "std::shared_ptr<", "std::weak_ptr<")):
+            # A smart pointer is drawn as the pointer it manages: an arrow straight to the object, so a list built from
+            # unique_ptr or a tree from shared_ptr reads like one built from raw pointers. Its control block is the library's.
+            pr = printer_for(v)
+            if pr is not None:
+                if v.address is not None:
+                    self.own(v)
+                for _, child in pr.children():
+                    return self.value(child, depth)
+                return {"kind": "scalar", "type": tname, "value": None}
+        if code == gdb.TYPE_CODE_STRUCT and tname.startswith(("std::basic_string_view<char,", "std::basic_string_view<char>", "std::string_view")):
+            # A view: a pointer and a length into someone else's characters. Shown as its text, like std::string.
+            try:
+                n, ptr = int(v["_M_len"]), int(v["_M_str"].cast(gdb.lookup_type("unsigned long")))
+                data = bytes(gdb.selected_inferior().read_memory(ptr, min(n, 200))) if n and ptr else b""
+                return {"kind": "scalar", "type": "std::string_view", "value": data.decode("utf-8", errors="replace"), "truncated": n > 200}
+            except (gdb.error, gdb.MemoryError, RuntimeError, ValueError, OverflowError):
+                return {"kind": "opaque", "type": "std::string_view"}
         if code in (gdb.TYPE_CODE_STRUCT, gdb.TYPE_CODE_UNION, gdb.TYPE_CODE_ARRAY):
             if v.address is None:
                 return {"kind": "opaque", "type": tname}
@@ -597,6 +643,16 @@ class Encoder:
             return self.freed(rec, addr, target, tname)
         if str(target).startswith("std::"):
             return {"kind": "opaque", "type": tname}
+        if tcode == gdb.TYPE_CODE_STRUCT:
+            # A Shape* that points at a Circle: follow it as a Circle (the object's real type, from its vtable), so it
+            # leads to the same box as the Circle itself instead of a second, base-class-only box at the same address.
+            try:
+                dyn = v.dynamic_type.strip_typedefs()
+                if dyn.code == gdb.TYPE_CODE_PTR and str(dyn) != str(t):
+                    v = v.cast(v.dynamic_type)
+                    addr, target = int(v.cast(gdb.lookup_type("unsigned long"))), dyn.target().strip_typedefs()
+            except (gdb.error, RuntimeError):
+                pass
         return self.pointee(addr, v.dereference(), tname, depth, ptr_target=target)
 
     def freed(self, rec, addr, target, tname):
@@ -752,6 +808,8 @@ class Encoder:
                     if "items" in self.truncated:
                         self.truncated.remove("items")
                 return
+            if base_name in LIB_VALUES and self.library_value(node, val, t, tname, base_name, depth):
+                return
             if info["count"]:                              # new T[n] / malloc(n * sizeof(T))
                 node["type"], node["element_type"] = "array", tname
                 n = info["count"]
@@ -793,6 +851,59 @@ class Encoder:
             node["opaque"] = True
             node.pop("fields", None)
             node.pop("items", None)
+
+    def library_value(self, node, val, t, tname, base, depth):
+        """std::array, pair, tuple, bitset, optional and variant: small value types, read from their libstdc++ layout or
+        printer. True when the node was filled; False leaves it to the generic path (drawn opaque, as before)."""
+        self.own(val)
+        try:
+            if base == "std::array":
+                elems = val["_M_elems"]
+                et = elems.type.strip_typedefs()
+                n = et.range()[1] - et.range()[0] + 1 if et.code == gdb.TYPE_CODE_ARRAY else 0
+                node["type"], node["element_type"], node["length"] = "std::array", first_template_arg(tname[len(base) + 1:-1]), n
+                node["items"] = [self.value(elems[i], depth) for i in range(min(n, MAX_ITEMS))]
+                if n > MAX_ITEMS:
+                    node["truncated"] = True
+                    self.truncated.append("items")
+                return True
+            if base == "std::pair":
+                node["fields"] = {"first": self.value(val["first"], depth), "second": self.value(val["second"], depth)}
+                return True
+            if base == "std::bitset":
+                # The library printer lists only the bits that are set; read every bit (bit 0 first, as b[0] indexes).
+                n = int(t.template_argument(0))
+                data = bytes(gdb.selected_inferior().read_memory(int(val.address), t.sizeof))
+                node["type"], node["element_type"], node["length"] = "std::bitset", "bit", n
+                node["items"] = [{"kind": "scalar", "type": "bit", "value": (data[i // 8] >> (i % 8)) & 1} for i in range(min(n, MAX_ITEMS))]
+                if n > MAX_ITEMS:
+                    node["truncated"] = True
+                    self.truncated.append("items")
+                return True
+            pr = printer_for(val)
+            if pr is None:
+                return False
+            kids = list(pr.children())
+            if base == "std::tuple":
+                node["fields"] = {str(name).strip(): self.value(child, depth) for name, child in kids[:MAX_ITEMS]}
+                return True
+            if base == "std::optional":
+                # Engaged: its value; empty: has_value false.
+                node["fields"] = ({"value": self.value(kids[0][1], depth)} if kids
+                                  else {"has_value": {"kind": "scalar", "type": "bool", "value": False}})
+                return True
+            if base == "std::variant":
+                m = re.search(r"\[index (\d+)\]", str(pr.to_string()))
+                node["fields"] = {}
+                if m:
+                    node["fields"]["index"] = {"kind": "scalar", "type": "int", "value": int(m.group(1))}
+                if kids:
+                    node["fields"]["value"] = self.value(kids[0][1], depth)
+                return True
+        except (gdb.error, gdb.MemoryError, RuntimeError, ValueError, TypeError, IndexError):
+            node.pop("items", None)
+            node.pop("fields", None)
+        return False
 
     def add_fields(self, node, val, t, depth, prefix):
         for f in t.fields():

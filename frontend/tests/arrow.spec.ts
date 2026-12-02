@@ -79,11 +79,19 @@ for (const [w, h, theme] of [[1366, 768, 'dark'], [1920, 1080, 'light']] as cons
     const heapPanel = await box('[role=tabpanel]');
     expect(heapPanel.height).toBeGreaterThan(250);                                   // real contents are visible, not only a heading
     await page.screenshot({ path: `${SHOTS}/final-${w}-${theme}-heap-open.png` });
-    const openH = (await box('.structures')).height;
+    const open = await box('.structures');
+    // 1600px and wider: three columns (source | diagram | details) with the step controls along the bottom.
+    const wide = w >= 1600;
+    if (wide) {
+      expect((await box('.tabs-panel')).x).toBeGreaterThan(open.x + open.width - 1);           // details beside the diagram
+      expect((await box('.sticky-bar')).y).toBeGreaterThan(open.y + open.height - 1);           // the controls below it
+    }
     await page.getByTestId('details-toggle').click();                                // Hide details
     await expect(page.getByRole('tabpanel')).toHaveCount(0);
     await settle(page); await fits('closed');
-    expect((await box('.structures')).height).toBeGreaterThan(openH + 20);          // diagram takes the freed space
+    const closed = await box('.structures');                                          // the diagram takes the freed space:
+    if (wide) expect(closed.width).toBeGreaterThan(open.width + 20);                 // the details column, beside it
+    else expect(closed.height).toBeGreaterThan(open.height + 20);                     // the details panel, under it
     await page.screenshot({ path: `${SHOTS}/final-${w}-${theme}-closed.png` });
     await page.getByRole('tab', { name: 'Call stack' }).click();                    // reopen with no scrolling needed
     await expect(page.locator('.frame').first()).toBeVisible();

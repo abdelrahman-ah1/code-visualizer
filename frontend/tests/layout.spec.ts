@@ -7,10 +7,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 const here = new URL('./', import.meta.url);
 const m6 = readdirSync(new URL('programs/m6/', here)).filter((f) => f.endsWith('.py') || f.endsWith('.cpp'));
 const own = readdirSync(new URL('../programs/', here)).filter((f) => f.endsWith('.py') && !f.startsWith('__'));
+// Data-structure survey programs (sets, doubly linked and circular lists, a trie, nested dicts, a matrix built by
+// nested comprehensions, C++ unordered_map, set, list, deque and map).
+const survey = readdirSync(new URL('programs/structures/', here)).filter((f) => f.endsWith('.py') || f.endsWith('.cpp'));
 const cases: [string, string, 'python' | 'cpp'][] = [
   ...m6.map((f): [string, string, 'python' | 'cpp'] => [`m6/${f}`, readFileSync(new URL(`programs/m6/${f}`, here), 'utf8'), f.endsWith('.cpp') ? 'cpp' : 'python']),
   ...own.map((f): [string, string, 'python' | 'cpp'] => [`programs/${f}`, readFileSync(new URL(`../programs/${f}`, here), 'utf8'), 'python']),
   ['tests/huffman.cpp', readFileSync(new URL('programs/huffman.cpp', here), 'utf8'), 'cpp'],
+  ...survey.map((f): [string, string, 'python' | 'cpp'] => [`structures/${f}`, readFileSync(new URL(`programs/structures/${f}`, here), 'utf8'), f.endsWith('.cpp') ? 'cpp' : 'python']),
 ];
 const TOL = 6;          // an arrow's head must end within this of a box
 const START_TOL = 22;   // array arrows leave from just below the cell's index label (20 px under the cell)
@@ -57,6 +61,11 @@ for (const [name, code, lang] of cases) {
       await page.getByLabel('Step timeline').fill(String(i)); await settle(page);
       const r = await stray(page); arrowsSeen += r.arrows;
       r.bad.forEach((b) => problems.push(`step ${i}: ${b}`));
+      if (name.startsWith('structures/')) {     // survey programs: no library internals as raw bytes, no false "missing"
+        const heads = await page.locator('.card-head').allTextContents(), notes = await page.locator('.card-value.note').allTextContents();
+        heads.filter((h) => h.includes('untyped block')).forEach((h) => problems.push(`step ${i}: raw block drawn: ${h}`));
+        notes.filter((t) => /more not captured/.test(t)).forEach((t) => problems.push(`step ${i}: card says "${t}"`));
+      }
     }
     console.log(`LAYOUT ${name}: ${count} events, ${picks.length} sampled, ${arrowsSeen} arrows checked, ${problems.length} problems`);
     expect(problems.slice(0, 5)).toEqual([]);

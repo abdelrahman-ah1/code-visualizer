@@ -4,11 +4,16 @@ import type { KeyboardEvent } from 'react';
 // A plain <textarea> with a line-number gutter. No editor library: a library such as
 // CodeMirror or Monaco adds hundreds of kB and a build step, and the pasted programs here are
 // capped at 64 KiB. Revisit if syntax highlighting is wanted (measure the bundle first).
-export function CodeEditor({ value, onChange, onRun, label = 'Python source code' }: { value: string; onChange: (v: string) => void; onRun: () => void; label?: string }) {
+// markLine: a line to flag in the margin (Start at line: where recording will begin).
+export function CodeEditor({ value, onChange, onRun, label = 'Python source code', markLine }: {
+  value: string; onChange: (v: string) => void; onRun: () => void; label?: string; markLine?: number | null;
+}) {
   const gutter = useRef<HTMLPreElement>(null), escaped = useRef(false);
   // Only rebuilt when the NUMBER of lines changes, not on every keystroke.
   const lineCount = value.split('\n').length;
-  const numbers = useMemo(() => Array.from({ length: lineCount }, (_, i) => i + 1).join('\n'), [lineCount]);
+  const numbers = useMemo(() => Array.from({ length: lineCount }, (_, i) => i + 1), [lineCount]);
+  const gutterText = useMemo(() => numbers.map((n) => (n === markLine ? <span key={n} className="gutter-mark" title="Recording starts here">{n}{'\n'}</span>
+    : `${n}\n`)), [numbers, markLine]);
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); onRun(); return; }
     // Tab inserts four spaces so code can be indented. Escape then Tab moves focus away,
@@ -24,7 +29,7 @@ export function CodeEditor({ value, onChange, onRun, label = 'Python source code
     escaped.current = false;
   }
   return <div className="editor">
-    <pre className="gutter" aria-hidden="true" ref={gutter}>{numbers}</pre>
+    <pre className="gutter" aria-hidden="true" ref={gutter}>{gutterText}</pre>
     <textarea aria-label={label} value={value} spellCheck={false} wrap="off" autoCapitalize="off" autoCorrect="off"
       onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown}
       onScroll={(e) => { if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop; }}/>
