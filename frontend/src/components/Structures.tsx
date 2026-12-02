@@ -279,6 +279,42 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
             const d = linkPath(l, scene.boxes);
             return d && <path key={`${l.cell ?? 'n'}>${l.to}${l.port ? 'p' : ''}`} className={arrowCls(l)} data-from={l.from} data-to={l.to} d={d} markerEnd={arrowHead(l)}/>;
           });
+          if (lane.kind === 'array' && box.matrix) {
+            // A 2D array as one grid (structures.ts, matrixSpec): row r is the row array box.matrix.rows[r]. The rows have no
+            // boxes of their own, so a cell's change, its crossed-out old value and its access mark are read from that row.
+            const { rows, cols } = box.matrix, C = GEOM.cell;
+            return <g key={id} className="vnode matrix" data-testid={`box-${id}`} data-x={box.x} data-y={box.y} style={{ transform: `translate(${box.x}px, ${box.y}px)` }}>
+              <title>{`${node.type} ${id}: ${rows.length} × ${cols} grid`}</title>
+              {tag && <Tag names={tag}/>}
+              {rows.map((rid, r) => {
+                const items = event.heap[rid]?.items ?? [], before = prev?.heap[rid]?.items;
+                return <g key={rid} className="matrix-row" data-row={rid}>
+                  {items.map((v, c) => {
+                    const o = before?.[c], fresh = m === 'enter' || (!!prev && !before);
+                    const cm = fresh ? 'enter' : o && JSON.stringify(o) !== JSON.stringify(v) ? 'changed' : '';
+                    const old = cm === 'changed' && o!.kind === 'scalar' && v.kind === 'scalar' ? o : undefined;
+                    const ring = ringAt(rid, c), ringW = ring && ring.mode !== 'read' ? 4.2 : 2.2, ringPad = 1 + ringW / 2;
+                    return <g key={c} className="cell" data-testid={`cell-${id}-${r}-${c}`}><g key={cm ? `${cm}${event.step}` : 's'} className={cm}>
+                      <rect className="cell-box" x={c * C} y={r * C} width={C} height={C}/>
+                      <text className="cell-value" x={c * C + C / 2} y={r * C + C / 2 + (old ? 9 : 4)} textAnchor="middle">{fmt(v, 5, nullWord)}</text>
+                      {old && <text className="cell-old" data-testid={`old-cell-${id}-${r}-${c}`} x={c * C + C / 2} y={r * C + 14} textAnchor="middle">{fmt(old, 5, nullWord)}</text>}</g>
+                      {ring && <rect className={`access-ring${ring.mode !== 'read' ? ' strong' : ''}${ring.exact ? '' : ' guess'}`} data-testid={`access-ring-${id}-${r}-${c}`}
+                        data-mode={ring.mode} data-exact={ring.exact ? 'yes' : 'no'}
+                        x={c * C - ringPad} y={r * C - ringPad} width={C + ringPad * 2} height={C + ringPad * 2} rx={4} strokeWidth={ringW}/>}
+                    </g>;
+                  })}
+                  <text className="cell-index" x={-8} y={r * C + C / 2 + 4} textAnchor="end">{r}</text>
+                  {/* The step read or wrote the whole row (row = grid[r], grid[r] = [...]): one ring around the row. */}
+                  {(() => { const ring = ringAt(id, r), w = ring && ring.mode !== 'read' ? 4.2 : 2.2, pad = 1 + w / 2;
+                    return ring && <rect className={`access-ring${ring.mode !== 'read' ? ' strong' : ''}${ring.exact ? '' : ' guess'}`} data-testid={`access-ring-row-${id}-${r}`}
+                      data-mode={ring.mode} data-exact={ring.exact ? 'yes' : 'no'}
+                      x={-pad} y={r * C - pad} width={cols * C + pad * 2} height={C + pad * 2} rx={4} strokeWidth={w}/>; })()}
+                </g>;
+              })}
+              {Array.from({ length: cols }, (_, c) => <text key={`c${c}`} className="cell-index" x={c * C + C / 2} y={rows.length * C + 13} textAnchor="middle">{c}</text>)}
+              {arrows}
+            </g>;
+          }
           if (lane.kind === 'array') {
             const items = node.items ?? [], omitted = arrayOmitted(node), cells = Math.max(1, items.length + (omitted > 0 ? 1 : 0));
             // A stack is a vertical column, cell 0 at the bottom, top marked; a queue is horizontal with front/back marks.

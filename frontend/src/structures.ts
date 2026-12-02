@@ -13,7 +13,8 @@ const POCKET = 15; // distance from a node's right edge to the centre of its lin
 // circle: an adjacency-graph vertex, drawn as a circle labelled by index; stack/queue: cell strip drawn as a vertical stack / marked queue
 export interface Box {
   id: string; kind: 'node' | 'array' | 'card'; x: number; y: number; w: number; h: number; lane: number;
-  mainH?: number; rec?: boolean; vertex?: boolean; circle?: boolean; stack?: boolean; queue?: boolean
+  mainH?: number; rec?: boolean; vertex?: boolean; circle?: boolean; stack?: boolean; queue?: boolean;
+  matrix?: { rows: string[]; cols: number }   // a 2D array drawn as one grid: the row arrays' ids, top to bottom, and the width
 }
 // An arrow from one box (and, for arrays, one cell) to another drawn box.
 export interface Link { from: string; cell?: number; to: string; port?: { x: number; y: number };
@@ -117,11 +118,12 @@ export interface LayoutState { laneOf: Map<string, number>; headOf: Map<number, 
   // graphTypes: types that are neighbour-list graph vertices at some point in this trace (type -> list fields), so they
   // are drawn as vertices from the first event.
   graphTypes?: Map<string, string[]>;
-  adjOf?: Map<string, 0 | 1> }          // array ids that are adjacency lists at some point in this trace, with their index base, so they are drawn as graphs from the first event
+  adjOf?: Map<string, 0 | 1>;          // array ids that are adjacency lists at some point in this trace, with their index base, so they are drawn as graphs from the first event
+  matOf?: Set<string> }                // array ids that are matrices at some point in this trace, so a grid built row by row is a grid from its first row
 export const newLayoutState = (): LayoutState => ({ laneOf: new Map(), headOf: new Map(), rank: new Map(), tx: new Map(), gx: new Map() });
 export const cloneLayoutState = (st: LayoutState): LayoutState => ({
   laneOf: new Map(st.laneOf), headOf: new Map(st.headOf), rank: new Map(st.rank), tx: new Map(st.tx), gx: new Map(st.gx),
-  tOrigin: st.tOrigin, gOrigin: st.gOrigin, gaOrigin: st.gaOrigin, graphTypes: st.graphTypes, adjOf: st.adjOf
+  tOrigin: st.tOrigin, gOrigin: st.gOrigin, gaOrigin: st.gaOrigin, graphTypes: st.graphTypes, adjOf: st.adjOf, matOf: st.matOf
 });
 
 interface Structure { kind: 'list' | 'array'; ids: string[]; type: string; end?: SceneLane['end']; endTo?: string }
@@ -188,6 +190,46 @@ export function adjacencySpec(event: TraceEvent, known?: Map<string, 0 | 1>): Ad
 export function adjacencyOf(trace: Trace): Map<string, 0 | 1> {
   const out = new Map<string, 0 | 1>();
   for (const e of trace.events) for (const s of adjacencySpec(e, out)) if (!out.has(s.outer)) out.set(s.outer, s.base);
+  return out;
+}
+
+// ---- Matrices (2D arrays) ------------------------------------------------------------------------------------------
+// An array whose items are all rows of plain values, every row the same width, is a matrix: drawn as one grid, rows top to
+// bottom, with row and column indexes. list[list[int]], vector<vector<char>>, int[3][3] and std::array of arrays all record
+// as arrays of arrays, so no tracer change. The row arrays leave the diagram (they stay in the Heap panel). Strict rules,
+// plain list view on ANY doubt, like adjacency lists: a row that something else also points at (a variable `row = grid[1]`,
+// or the same row twice) keeps the plain view, so aliasing is never hidden; so does a row the recording cut off, a cell that
+// holds a reference, rows of different widths, and anything over the caps. An adjacency list is checked first.
+export const MATRIX_LIMITS = { rows: 30, cols: 30 };
+export interface MatrixSpec { outer: string; rows: string[]; cols: number }
+export function matrixSpec(event: TraceEvent, skip: ReadonlySet<string> = new Set(), known?: ReadonlySet<string>): MatrixSpec[] {
+  const heap = event.heap, out: MatrixSpec[] = [], refs = new Map<string, number>();
+  const bump = (v: Value) => { if (v.kind === 'ref') refs.set(v.id, (refs.get(v.id) ?? 0) + 1); };
+  for (const n of Object.values(heap)) { Object.values(n.fields ?? {}).forEach(bump); (n.items ?? []).forEach(bump); (n.entries ?? []).forEach(([k, v]) => { bump(k); bump(v); }); }
+  for (const f of event.frames) for (const v of Object.values(f.locals)) bump(v);
+  const plainArray = (n: HeapNode | undefined): n is HeapNode => !!n && isArray(n) && !STACK_TYPES.includes(n.type) && !QUEUE_TYPES.includes(n.type) && arrayOmitted(n) === 0;
+  for (const id of Object.keys(heap)) {
+    const n = heap[id];
+    if (skip.has(id) || !plainArray(n)) continue;
+    const items = n.items!;
+    // Two rows make a matrix; one is enough for an array that is a matrix later in the recording (built row by row).
+    if (items.length < (known?.has(id) ? 1 : 2) || items.length > MATRIX_LIMITS.rows) continue;
+    if (!items.every((r) => r.kind === 'ref' && r.id !== id)) continue;
+    const rows = items.map((r) => (r as { kind: 'ref'; id: string }).id);
+    if (new Set(rows).size !== rows.length || rows.some((r) => (refs.get(r) ?? 0) !== 1)) continue;
+    const inner = rows.map((r) => heap[r]);
+    if (!inner.every(plainArray) || !inner.every((a) => a.items!.every((v) => v.kind === 'scalar'))) continue;
+    const cols = inner[0].items!.length;
+    if (cols < 1 || cols > MATRIX_LIMITS.cols || inner.some((a) => a.items!.length !== cols)) continue;
+    out.push({ outer: id, rows, cols });
+  }
+  return out;
+}
+
+// Array ids that are matrices in at least one event of the trace. Scanned once per trace, like adjacencyOf.
+export function matrixOf(trace: Trace): Set<string> {
+  const out = new Set<string>();
+  for (const e of trace.events) for (const m of matrixSpec(e)) out.add(m.outer);
   return out;
 }
 
@@ -329,6 +371,7 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   const gs = graphSpec(event, state.graphTypes), vertexSet = new Set(gs.vertices);
   const adjSpecs = adjacencySpec(event, state.adjOf), adjHidden = new Set(adjSpecs.flatMap((a) => [a.outer, ...a.lists]));
   const adjNameOf = new Map(adjSpecs.map((a) => [a.outer, [] as string[]]));
+  const matSpecs = matrixSpec(event, adjHidden, state.matOf), matOf = new Map(matSpecs.map((m) => [m.outer, m])), matHidden = new Set(matSpecs.flatMap((m) => m.rows));
   for (const f of event.frames) for (const [name, v] of Object.entries(f.locals))
     if (v.kind === 'ref' && adjNameOf.has(v.id)) adjNameOf.get(v.id)!.push(f.depth === 0 ? name : `${f.function}:${name}`);
   const linkField = linkFieldsByType(heap);
@@ -357,7 +400,7 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   // Heads first (nothing points at them), then anything left over is a pure cycle.
   for (const id of listNodes.filter((n) => indeg.get(n) === 0).sort((a, b) => rank(a) - rank(b))) walk(id);
   for (const id of listNodes.slice().sort((a, b) => rank(a) - rank(b))) if (!seen.has(id)) walk(id);
-  for (const id of ids) if (isArray(heap[id]) && !gs.collapsed.has(id) && !adjHidden.has(id)) structures.push({ kind: 'array', ids: [id], type: heap[id].type });
+  for (const id of ids) if (isArray(heap[id]) && !gs.collapsed.has(id) && !adjHidden.has(id) && !matHidden.has(id)) structures.push({ kind: 'array', ids: [id], type: heap[id].type });
   // Arrays that hold pointers sit lowest, next to the objects they point at, so their arrows do not run across other arrays.
   // (An array whose pointers all lead to other arrays stays above them, so those arrows run downward.)
   const ptrMemo = new Map<Structure, number>();
@@ -405,6 +448,13 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
     const r = rowOf.get(laneFor[i])!;
     rowH[r] = Math.max(rowH[r], GEOM.tagH + cells * GEOM.cell + GEOM.belowH);
   });
+  // A matrix is as tall as its rows of cells (column indexes go under it, like an array's).
+  structures.forEach((st, i) => {
+    const mat = st.kind === 'array' ? matOf.get(st.ids[0]) : undefined;
+    if (!mat) return;
+    const r = rowOf.get(laneFor[i])!;
+    rowH[r] = Math.max(rowH[r], GEOM.tagH + mat.rows.length * GEOM.cell + GEOM.belowH);
+  });
   // Second pass only: rows whose re-routed arrows need a wider channel under them grow by that much.
   if (extra) for (const [lane, e] of extra) { const r = rowOf.get(lane); if (r !== undefined) rowH[r] += e; }
   const rowTop: number[] = []; rowH.reduce((acc, h, r) => { rowTop[r] = acc; return acc + h; }, 0);
@@ -416,6 +466,13 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
       s.ids.forEach((id) => { const g = geomOf.get(id)!; boxes[id] = { id, kind: 'node', x, y, w: g.w, h: g.h, mainH: g.mainH, lane }; x += g.w + GEOM.gap; });
       width = Math.max(width, x - GEOM.gap + GEOM.pad + GEOM.gap);
     } else {
+      const mat = matOf.get(s.ids[0]);
+      if (mat) {
+        boxes[s.ids[0]] = { id: s.ids[0], kind: 'array', x: GEOM.pad, y, w: mat.cols * GEOM.cell, h: mat.rows.length * GEOM.cell, lane,
+          matrix: { rows: mat.rows, cols: mat.cols } };
+        width = Math.max(width, GEOM.pad * 2 + mat.cols * GEOM.cell);
+        return;
+      }
       const node = heap[s.ids[0]], cells = Math.max(1, (node.items?.length ?? 0) + (arrayOmitted(node) > 0 ? 1 : 0));
       const stack = STACK_TYPES.includes(node.type), queue = QUEUE_TYPES.includes(node.type);
       boxes[s.ids[0]] = { id: s.ids[0], kind: 'array', x: GEOM.pad, y, w: stack ? GEOM.cell : cells * GEOM.cell,
@@ -425,7 +482,7 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   });
 
   const lanesH = Math.max(LANE_H, rowH.reduce((a, b) => a + b, 0)) + 12;
-  const cardIds = ids.filter((id) => !boxes[id] && !vertexSet.has(id) && !gs.collapsed.has(id) && !adjHidden.has(id)).sort((a, b) => rank(a) - rank(b));
+  const cardIds = ids.filter((id) => !boxes[id] && !vertexSet.has(id) && !gs.collapsed.has(id) && !adjHidden.has(id) && !matHidden.has(id)).sort((a, b) => rank(a) - rank(b));
   const wrapW = Math.max(width, 1000);
   // With a tree, plain object cards (like the table that owns the arrays) go in a band just above the arrays that hold pointers,
   // so their arrows drop onto the array without crossing the arrows that leave it. Arrays without pointers stay above the band.
@@ -595,7 +652,7 @@ export function graphTypesOf(trace: Trace): Map<string, string[]> {
   return out;
 }
 export function buildScenes(trace: Trace): Scene[] {
-  const state = newLayoutState(); state.graphTypes = graphTypesOf(trace); state.adjOf = adjacencyOf(trace);
+  const state = newLayoutState(); state.graphTypes = graphTypesOf(trace); state.adjOf = adjacencyOf(trace); state.matOf = matrixOf(trace);
   return trace.events.map((e) => buildScene(e, state));
 }
 
@@ -609,7 +666,7 @@ export function sceneCache(trace: Trace): SceneCache {
   // Scenes are laid out in order so lane choices carry forward, but arrow routing (the costly part) is done only for a scene that is asked for, from the lane state just before it.
   const upTo = (i: number) => {
     while (scenes.length <= i && scenes.length < trace.events.length) {
-      state.graphTypes ??= graphTypesOf(trace); state.adjOf ??= adjacencyOf(trace);
+      state.graphTypes ??= graphTypesOf(trace); state.adjOf ??= adjacencyOf(trace); state.matOf ??= matrixOf(trace);
       snaps.push(clone(state)); scenes.push(buildScene(trace.events[scenes.length], state, undefined, false));
     }
   };
@@ -732,6 +789,11 @@ export function accessTargets(scene: Scene, event: TraceEvent): AccessTarget[] {
   const out: AccessTarget[] = [], mode = (m: AccessMark) => ({ mode: m.mode, exact: m.exact !== false });
   for (const m of marks) {
     const box = scene.boxes[m.id], node = event.heap[m.id];
+    // A row of a matrix has no box of its own: its cell is a cell of the grid (Structures.tsx reads the ring by row id).
+    if (!box && node && m.cell !== undefined && Object.values(scene.boxes).some((b) => b.matrix?.rows.includes(m.id))) {
+      if (m.cell >= 0 && m.cell < (node.items?.length ?? 0)) out.push({ id: m.id, cell: m.cell, ...mode(m) });
+      continue;
+    }
     if (!box || !node) continue;                                          // not drawn this step: nothing to point at
     if (box.kind === 'array') {
       if (m.cell === undefined) continue;
@@ -781,9 +843,26 @@ export function accessClause(lane: { ids: string[] }, event: TraceEvent): string
   }).join('; ')})`;
 }
 
+// What the step touched in a grid, in grid terms: a row of the outer array is "row 1", a cell of a row "[1][2]".
+export function matrixAccessClause(outer: string, rows: readonly string[], event: TraceEvent): string {
+  const word = (m: AccessMark) => (m.mode === 'read' ? 'reading' : m.mode === 'write' ? 'writing' : 'reading and writing');
+  const groups = new Map<string, string[]>();
+  for (const m of event.accesses ?? []) {
+    if (m.cell === undefined) continue;
+    const r = rows.indexOf(m.id), what = m.id === outer ? `row ${m.cell}` : r >= 0 ? `[${r}][${m.cell}]` : null;
+    if (what) groups.set(word(m), [...(groups.get(word(m)) ?? []), what]);
+  }
+  return groups.size ? ` (${[...groups].map(([w, things]) => `${w} ${things.join(', ')}`).join('; ')})` : '';
+}
+
 // Plain-text version of each lane, for screen readers and for tests: "3 → 2 → 1 → None".
 export function laneSummary(lane: SceneLane, event: TraceEvent, scene: Scene, nullWord = 'None'): string {
   const heap = event.heap, tag = (id: string) => (scene.tags[id]?.length ? ` (${scene.tags[id].join(', ')})` : '');
+  const mat = lane.kind === 'array' ? scene.boxes[lane.ids[0]]?.matrix : undefined;
+  if (mat) {
+    const n = heap[lane.ids[0]], rows = mat.rows.map((r) => `[${(heap[r].items ?? []).map((v) => fmt(v, 12, nullWord)).join(', ')}]`);
+    return `${n.type} ${lane.ids[0]}${tag(lane.ids[0])}: ${mat.rows.length} × ${mat.cols} grid, rows ${rows.join(' ')}${matrixAccessClause(lane.ids[0], mat.rows, event)}`;
+  }
   if (lane.kind === 'array') {
     const n = heap[lane.ids[0]], om = arrayOmitted(n);
     const body = `[${(n.items ?? []).map((v) => fmt(v, 12, nullWord)).join(', ')}${om ? `, … ${om} more omitted` : ''}]`;

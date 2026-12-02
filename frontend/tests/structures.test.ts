@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parseTrace } from '../src/parseTrace';
-import { sceneCache, buildScenes, changedBetween, laneSummary, linkPath, GEOM, cardRows } from '../src/structures';
+import type { HeapNode, TraceEvent, Value } from '../src/types';
+import { sceneCache, buildScenes, changedBetween, laneSummary, linkPath, GEOM, cardRows, matrixSpec } from '../src/structures';
 const load = (name: string) => parseTrace(readFileSync(new URL(`../public/examples/${name}.trace.json`, import.meta.url), 'utf8'));
 const lanes = (name: string) => { const t = load(name), s = buildScenes(t); return t.events.map((e, i) => s[i].lanes.map((l) => laneSummary(l, e, s[i]))); };
 const last = <T,>(a: T[]) => a[a.length - 1];
@@ -67,12 +68,14 @@ describe('arrays', () => {
     expect(text).toContain('[7, 1, 3, 9]');
     expect(text).toContain('[7, 2, 1, 3, 9]');
   });
-  it('draws nested lists as their own rows with arrows from the outer cells', () => {
-    const t = load('14_array_mutation'), s = last(buildScenes(t));
-    const outer = s.links.filter((l) => l.cell !== undefined);
-    expect(outer.length).toBe(2);
-    expect(new Set(outer.map((l) => l.from)).size).toBe(1);
-    expect(s.lanes.length).toBeGreaterThanOrEqual(4);
+  it('draws a list of equal rows as one grid; its rows leave the diagram', () => {
+    const t = load('14_array_mutation'), e = t.events.at(-1)!, s = last(buildScenes(t));
+    const grid = Object.values(s.boxes).find((b) => b.matrix)!;
+    expect(grid.matrix!.cols).toBe(2);
+    expect(grid.matrix!.rows.map((r) => e.heap[r].items!.map((v) => (v as { value: number }).value))).toEqual([[1, 2], [3, 4]]);
+    expect(grid.matrix!.rows.some((r) => s.boxes[r])).toBe(false);          // no separate row boxes...
+    expect(s.links.filter((l) => l.from === grid.id)).toEqual([]);            // ...and no arrows to them
+    expect([grid.w, grid.h]).toEqual([2 * GEOM.cell, 2 * GEOM.cell]);
   });
   it('marks omitted elements instead of hiding them', () => {
     const t = load('14_array_mutation');
@@ -168,5 +171,23 @@ describe('maps', () => {
     const map = { type: 'dict', entries: [[s('ada'), s(36)], [s('bob'), s(25)]] as [ReturnType<typeof s>, ReturnType<typeof s>][], length: 2 };
     expect(cardRows(map).map((r) => r.note ?? '')).toEqual(['', '']);
     expect(cardRows({ ...map, length: 5, truncated: true }).at(-1)!.note).toBe('3 more not captured');
+  });
+});
+
+describe('matrices', () => {
+  const int = (value: number) => ({ kind: 'scalar' as const, type: 'int', value });
+  const ref = (id: string) => ({ kind: 'ref' as const, id });
+  const list = (items: Value[]) => ({ type: 'list', items, length: items.length });
+  const event = (heap: Record<string, HeapNode>, locals: Record<string, Value>): TraceEvent =>
+    ({ step: 0, event: 'line', line: 1, frames: [{ depth: 0, function: '<module>', line: 1, locals }], heap, stdout: '', stderr: '', truncated: [] });
+  const grid = { o1: list([ref('o2'), ref('o3')]), o2: list([int(1), int(2)]), o3: list([int(3), int(4)]) };
+  it('equal rows of plain values: one grid', () => {
+    expect(matrixSpec(event(grid, { g: ref('o1') }))).toEqual([{ outer: 'o1', rows: ['o2', 'o3'], cols: 2 }]);
+  });
+  it('keeps the plain view when a row is shared, the rows differ in width, or a cell holds a reference', () => {
+    expect(matrixSpec(event(grid, { g: ref('o1'), row: ref('o3') }))).toEqual([]);                       // row = g[1]
+    expect(matrixSpec(event({ ...grid, o3: list([int(3)]) }, { g: ref('o1') }))).toEqual([]);           // ragged
+    expect(matrixSpec(event({ ...grid, o3: list([int(3), ref('o2')]) }, { g: ref('o1') }))).toEqual([]); // a reference in a cell
+    expect(matrixSpec(event({ o1: list([ref('o2'), ref('o2')]), o2: list([int(1)]) }, { g: ref('o1') }))).toEqual([]);   // the same row twice
   });
 });

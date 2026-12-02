@@ -65,8 +65,9 @@ test('the row the loop takes wears the ring, on the loop line only', async ({ pa
   expect(step, 'a step on line 9 that reads a row').not.toBeNull();
   await expect(rings(page)).toHaveCount(1);
   await expect(rings(page).first()).toHaveAttribute('data-mode', 'read');
-  // The mark belongs to the line that fetched, and the summary says so in words.
-  await expect(page.getByTestId('lane-summaries')).toContainText(/reading cell \d/);
+  // The mark belongs to the line that fetched, and the summary says so in words. `edges` (equal rows of ints) is drawn
+  // as a grid, so the loop taking one of its rows reads "row N".
+  await expect(page.getByTestId('lane-summaries')).toContainText(/reading row \d/);
   await page.locator('.structures').screenshot({ path: `${SHOTS}/access-bfs-loop-line.png` });
   // Line 11 is a comparison: it fetches nothing, so it must not wear a ring of its own.
   for (let i = step! + 1; i <= await total(page); i++) {

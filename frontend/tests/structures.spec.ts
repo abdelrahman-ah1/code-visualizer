@@ -69,14 +69,16 @@ test('alias example shows two tags on one node and a join arrow', async ({ page 
   expect(await page.locator('svg path.arrow').count()).toBeGreaterThan(1);
 });
 
-test('arrays: cells, index labels, and nested lists as rows', async ({ page }) => {
+test('arrays: cells, index labels, and a list of equal rows as one grid', async ({ page }) => {
   await load(page, '14_array_mutation');
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   const s = (await summaries(page)).join('\n');
   expect(s).toContain('[7, 2, 1, 3, 9]');
   expect(s).toContain('["a"]');
+  expect(s).toContain('2 × 2 grid, rows [1, 2] [3, 4]');
   await expect(page.locator('.cell-index').first()).toHaveText('0');
-  await expect(page.locator('svg path.arrow')).toHaveCount(2);
+  await expect(page.locator('.vnode.matrix')).toHaveCount(1);
+  await expect(page.locator('svg path.arrow')).toHaveCount(0);          // the rows are inside the grid, not arrows away
 });
 
 test('self cycle draws a curved arrow back to the same node', async ({ page }) => {
