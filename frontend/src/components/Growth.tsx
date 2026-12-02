@@ -10,7 +10,9 @@ import { Info } from './Info';
 interface Run { n: number; status: string; lines: number | null; calls: number | null; ms: number; error?: string }
 type Metric = 'lines' | 'calls';
 const MAX_RUNS = 24, SLOW_RUN_MS = 2500, BUDGET_MS = 30000;
-const fmt = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(v >= 1e7 ? 0 : 1)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v.toLocaleString());
+// 1,000 · 10k · 2.5M · 1B: short labels, a decimal only when it says something (1M, not 1.0M).
+const short = (x: number) => (Number.isInteger(x) || x >= 10 ? String(Math.round(x)) : x.toFixed(1));
+const fmt = (v: number) => (v >= 1e9 ? `${short(v / 1e9)}B` : v >= 1e6 ? `${short(v / 1e6)}M` : v >= 1e4 ? `${Math.round(v / 1e3)}k` : v.toLocaleString());
 
 export function Growth({ trace }: { trace: Trace }) {
   const language = /g\+\+|gcc|clang|c\+\+/i.test(trace.runtime.implementation) ? 'cpp' : 'python';
