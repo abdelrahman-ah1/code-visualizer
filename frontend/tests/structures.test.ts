@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parseTrace } from '../src/parseTrace';
-import { sceneCache, buildScenes, changedBetween, laneSummary, linkPath, GEOM } from '../src/structures';
+import { sceneCache, buildScenes, changedBetween, laneSummary, linkPath, GEOM, cardRows } from '../src/structures';
 const load = (name: string) => parseTrace(readFileSync(new URL(`../public/examples/${name}.trace.json`, import.meta.url), 'utf8'));
 const lanes = (name: string) => { const t = load(name), s = buildScenes(t); return t.events.map((e, i) => s[i].lanes.map((l) => laneSummary(l, e, s[i]))); };
 const last = <T,>(a: T[]) => a[a.length - 1];
@@ -149,5 +149,15 @@ describe('sceneCache', () => {
       expect(d.built()).toBe(n);
       for (let i = 0; i < n; i++) expect(JSON.stringify(d.get(i))).toBe(JSON.stringify(all[i]));
     }
+  });
+});
+
+describe('sets', () => {
+  const scalar = (value: number) => ({ kind: 'scalar' as const, type: 'int', value });
+  it('a set card lists its elements without positions; a list card keeps them', () => {
+    const set = { type: 'set', items: [scalar(1), scalar(3)], length: 2 };
+    expect(cardRows(set).map((r) => r.label)).toEqual(['', '']);
+    expect(cardRows({ type: 'std::set', items: [scalar(5)], length: 1 }).map((r) => r.label)).toEqual(['']);
+    expect(cardRows({ type: 'Bag', items: [scalar(1), scalar(2)], length: 2 }).map((r) => r.label)).toEqual(['[0]', '[1]']);
   });
 });

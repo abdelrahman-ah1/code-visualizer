@@ -68,7 +68,7 @@ Values are tagged:
 - `opaque`: function, class, built-in function or module, with no traversal.
 - `truncated`: value omitted at a depth or scalar limit.
 
-Heap nodes describe exact built-in lists/tuples (`items`), `collections.deque` (`items`, front-to-back order), dictionaries (`entries`, an ordered list of key/value pairs), or ordinary objects (`fields`). Other types can be opaque nodes. Sets, custom container subclasses, slots and descriptors are not modeled as normal supported data structures.
+Heap nodes describe exact built-in lists/tuples (`items`), `collections.deque` (`items`, front-to-back order), sets and frozensets (`items`: sorted when every element is a built-in number or string of one kind, so comparing runs no program code, otherwise in iteration order; a set has no positions, so a viewer shows no indexes), dictionaries (`entries`, an ordered list of key/value pairs), or ordinary objects (`fields`). Other types can be opaque nodes. Custom container subclasses, slots and descriptors are not modeled as normal supported data structures.
 
 IDs persist across snapshots in one run. They are not memory addresses and are not comparable across runs. Shared references use the same ID. A shallow copy has a different outer ID but may share nested IDs. A cycle can refer to a node already present in the same heap.
 

@@ -259,7 +259,9 @@ export const Structures = memo(function Structures({ scene, event, prev, prevSce
                   <title>{`${r.label ? r.label + ": " : ""}${r.value ? (r.value.kind === "ref" ? `-> ${r.value.id}` : r.value.kind === "scalar"
                     ? (r.value.value === null ? nullWord : String(r.value.value)) : r.value.kind) : r.note ?? ""}`}</title>
                   <text className="card-label" x="8" y={portY(i) + 4}>{clipText(r.label, 7)}</text>
-                  <text className={`card-value${r.note ? ' note' : ''}`} x={b.w - (isRef ? 22 : 10)} y={portY(i) + 4} textAnchor="end">
+                  {/* A row with no label (a set's element) starts at the left, like a list read top to bottom. */}
+                  <text className={`card-value${r.note ? ' note' : ''}`} x={!r.label && !r.note && !isRef ? 8 : b.w - (isRef ? 22 : 10)} y={portY(i) + 4}
+                    textAnchor={!r.label && !r.note && !isRef ? 'start' : 'end'}>
                     {isRef && !ok ? `${(r.value as { id: string }).id} missing` : isRef ? (r.value as { id: string }).id : cardText(r.value, nullWord, r.note)}</text>
                   {ok && <circle className="node-dot" cx={b.w - 10} cy={portY(i)} r="3.5"/>}</g>; })}
               {rings.filter((r) => r.id === id && r.row !== undefined).map((r) => <g key={r.row}>

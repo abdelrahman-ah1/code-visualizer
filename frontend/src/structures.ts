@@ -26,7 +26,9 @@ export interface CardRow { label: string; value: Value | null; note?: string }
 export function cardRows(n: HeapNode): CardRow[] {
   const rows: CardRow[] = [];
   for (const [k, v] of Object.entries(n.fields ?? {})) rows.push({ label: k, value: v });
-  (n.items ?? []).forEach((v, i) => rows.push({ label: `[${i}]`, value: v }));
+  // A set's elements have no positions: no [i] labels (Python sets arrive sorted when that is safe, std::set in key order).
+  const unordered = SET_TYPES.includes(n.type);
+  (n.items ?? []).forEach((v, i) => rows.push({ label: unordered ? '' : `[${i}]`, value: v }));
   for (const [k, v] of n.entries ?? []) rows.push({ label: fmt(k, 10), value: v });
   const om = arrayOmitted(n); if (om > 0) rows.push({ label: '…', value: null, note: `${om} more not captured` });
   if (n.opaque) rows.push({ label: '', value: null, note: n.type.endsWith('(buffer released)') ? 'buffer released' : 'contents not captured' });
@@ -85,6 +87,7 @@ export const ARRAY_TYPES = ['list', 'tuple', 'array', 'std::vector', 'deque', 's
 // Queue and stack are decided by exact type name only (rule A: the tracer named it, believe the name). Anything else with
 // items keeps the plain strip; std::priority_queue has items in heap order, so it stays a plain strip on purpose.
 export const QUEUE_TYPES = ['deque', 'std::queue'];
+export const SET_TYPES = ['set', 'frozenset', 'std::set', 'std::multiset', 'std::unordered_set', 'std::unordered_multiset'];
 export const STACK_TYPES = ['std::stack'];
 const isArray = (n: HeapNode) => !!n.items && ARRAY_TYPES.includes(n.type);
 const sameTypeRef = (heap: Record<string, HeapNode>, from: HeapNode, v: Value | undefined): string | null =>

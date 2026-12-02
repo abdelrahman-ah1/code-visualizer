@@ -107,6 +107,18 @@ class Encoder:
                 if len(value) > 40:
                     truncated.append("items")
                     node["truncated"] = True
+            elif t in (set, frozenset):
+                # A set has no order of its own. Shown sorted when every element is a plain built-in number or string of
+                # one kind (comparing those runs no program code); otherwise in iteration order. Never calls __lt__.
+                kinds = {type(x) for x in value}
+                members = list(value)
+                if len(kinds) == 1 and kinds <= {int, float, str} or kinds and kinds <= {int, float}:
+                    members.sort()
+                node["items"] = [encode(x, depth + 1) for x in members[:40]]
+                node["length"] = len(value)
+                if len(value) > 40:
+                    truncated.append("items")
+                    node["truncated"] = True
             elif t is dict:
                 node["entries"] = []
                 for i, (key, item) in enumerate(value.items()):
@@ -139,7 +151,7 @@ class Encoder:
             raise TraceLimit("stack_depth", 32)
         for index, frame in enumerate(frames):
             bindings = {}
-            for name, value in frame.f_locals.copy().items():
+            for name, value in _scope(frame, truncated).items():
                 if name.startswith("__"):
                     continue
                 if name.startswith("_cv"):
@@ -152,6 +164,30 @@ class Encoder:
                           "line": _lineno(frame), "locals": bindings})
         detail = encode(extra) if extra is not None else None
         return stack, heap, detail, sorted(set(truncated))
+
+
+CO_OPTIMIZED = 0x0001
+
+
+def _scope(frame, truncated):
+    """A frame's variables, read without changing the program.
+
+    Python 3.12 runs comprehensions inline (PEP 709), with their loop variables as hidden fast locals of the enclosing
+    frame. In a frame that is not a function's (the module, a class body), reading frame.f_locals from a trace function
+    makes Python write the dict back into those fast locals afterwards, and a hidden variable that is unbound at that
+    moment becomes None: `[[m[r][c] for r in ...] for c in ...]` at the top level then fails with a TypeError, and a
+    dict comprehension can silently compute the wrong result. So the module's variables are read from f_globals (the
+    same dict, no write-back); a class body that holds a comprehension is not read at all (marked as left out); every
+    function frame, and a class body without comprehensions, is read as before (3.13 fixed this with PEP 667)."""
+    code = frame.f_code
+    if code.co_flags & CO_OPTIMIZED:
+        return frame.f_locals.copy()
+    if code.co_name == "<module>":
+        return dict(frame.f_globals)
+    if code.co_nlocals:
+        truncated.append("locals")
+        return {}
+    return frame.f_locals.copy()
 
 
 def _lineno(frame):
