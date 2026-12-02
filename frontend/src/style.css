@@ -221,7 +221,7 @@ footer { color:var(--muted); font-size:11px; border-top:1px solid var(--line); m
 .edit-toggle { margin-left:auto; }
 @media(min-width:900px) and (min-height:600px) {
   .replay-root { height:calc(100vh - 16px); display:flex; flex-direction:column; min-height:0; }
-  .replay-root > .run-status { flex:none; padding:8px 14px; }
+  .replay-root > .run-status { flex:none; padding:7px 14px; }   /* 7px: with its 1px border, as tall as before (see the timeline note) */
   .replay-root > .recording-bar { flex:none; }
   .replay-root > .sticky-bar { flex:none; }
   .replay-grid { flex:1 1 auto; min-height:0; }
@@ -525,7 +525,9 @@ main:not([data-loaded]) .subtitle { font-size:16px; max-width:640px; line-height
 .structure-scroll { border-radius:12px; background-color:color-mix(in srgb, var(--bg) 55%, var(--panel));
   background-image:radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1px, transparent 1.4px); background-size:20px 20px; }
 .timeline-head label[for=step] { font:600 15px var(--display); color:var(--ink); letter-spacing:-.005em; }
-.timeline input[type=range] { -webkit-appearance:none; appearance:none; background:transparent; height:22px; }
+/* 20px tall, as before the restyle: the diagram below must keep exactly its old height, or a scene near the panel's
+   height starts fitting (and rescaling) in engines whose fonts measure a little larger. */
+.timeline input[type=range] { -webkit-appearance:none; appearance:none; background:transparent; height:20px; }
 .timeline input[type=range]::-webkit-slider-runnable-track { height:2px; border-radius:2px; background:var(--line); }
 .timeline input[type=range]::-moz-range-track { height:2px; border-radius:2px; background:var(--line); }
 .timeline input[type=range]::-moz-range-progress { height:2px; border-radius:2px; background:var(--signal); }
