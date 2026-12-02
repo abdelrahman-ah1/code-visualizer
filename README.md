@@ -4,7 +4,7 @@ An interactive web app that records the execution of unmodified **Python** or **
 
 Status: Milestones 1 to 7 are done: the tracers and replay interface for Python and C++, design documentation, reproducible demos and a technical evaluation (`docs/EVALUATION.md`). See `plan.md` for the roadmap.
 
-> **Local use only, trusted programs only.** Traced code runs as your OS user and can read files and use the network. A separate process, resource limits and a temporary working directory are not a sandbox. Do not expose the backend publicly or run other people's code. C++ programs are run twice (once under gdb, once natively with sanitizers), and the growth estimate reruns a program once per input size, so do not use those on programs that are unsafe to rerun.
+> **Sandbox.** With [bubblewrap](https://github.com/containers/bubblewrap) installed, every run is sandboxed: no network, no files outside the run, its own processes only. Without it (local mode), traced code runs as your OS user and can read files and use the network, so run only trusted programs. To host the app for others, use public mode and the Dockerfile: see [backend/README.md, Deploying](backend/README.md#deploying).
 
 ## How it works
 

@@ -29,6 +29,8 @@ import tempfile
 import threading
 import time
 
+import sandbox
+
 SCHEMA = "codeviz.trace/1.0"
 HERE = Path(__file__).resolve().parent
 WORKER = HERE / "cpp_gdb_worker.py"
@@ -206,12 +208,24 @@ def child_pids(pid):
     return out
 
 
-def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None, cancel=None):
-    """Run a child in its own process group. Returns (returncode, timed_out, reason).
+def leaf_pids(pid):
+    """The processes at the bottom of pid's tree: under gdb, the traced program (gdb itself may sit inside the sandbox's
+    own processes, so it is not always pid's direct child)."""
+    kids = child_pids(pid)
+    if not kids:
+        return []
+    return [leaf for kid in kids for leaf in (leaf_pids(kid) or [kid])]
+
+
+def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None, cancel=None,
+                writable=(), readable=()):
+    """Run a child in its own process group, in the sandbox (sandbox.py) when one is in use. Returns (returncode, timed_out, reason).
 
     watch: optional callable polled every 50 ms; returning a string kills the child with that reason.
     cancel: optional threading.Event; once set (the browser gave up on the request), the child is killed, reason "cancelled".
+    writable / readable: the folders and files the child may change / only read inside the sandbox; cwd is always writable.
     """
+    cmd = sandbox.wrap(cmd, writable=[cwd, *writable], readable=readable, cwd=cwd)
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
                             stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space))
     deadline, reason = time.monotonic() + timeout, None
@@ -226,7 +240,7 @@ def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, wa
             if watch is not None:
                 reason = watch()
                 if reason == "interrupt":   # ask the traced program (gdb's child) to stop, then let gdb report it
-                    for child in child_pids(proc.pid):
+                    for child in leaf_pids(proc.pid):
                         try:
                             os.kill(child, signal.SIGINT)
                         except OSError:
@@ -488,7 +502,8 @@ def statement_starts(exe, scratch, env):
     if not objdump:
         return None
     with open(scratch / "lines.txt", "wb") as out:
-        code, timed_out, _ = run_limited([objdump, "--dwarf=decodedline", str(exe)], scratch, 10.0, env, stdout=out, cpu=10)
+        code, timed_out, _ = run_limited([objdump, "--dwarf=decodedline", str(exe)], scratch, 10.0, env, stdout=out, cpu=10,
+                                     readable=[exe])
     if code != 0 or timed_out:
         return None
     starts = set()
@@ -618,7 +633,8 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         trace_cwd.mkdir(exist_ok=True)
         with open(root / "gdb.log", "wb") as log:
             gcode, timed_out, reason = run_limited(gdb_cmd, trace_cwd, timeout, gdb_env, stdout=log, stderr=log, watch=watch,
-                                                   cpu=timeout + 5, address_space=6 * 1024 ** 3, cancel=cancel)
+                                                   cpu=timeout + 5, address_space=6 * 1024 ** 3, cancel=cancel,
+                                                   writable=[root], readable=[WORKER, built["folder"]])
         if reason == "cancelled":                  # nobody is waiting for this recording any more: stop the memory check too
             checker.join(timeout=COMPILE_TIMEOUT + 2)
             result.update(events=[], status="worker_error", complete=False, error={"type": "Cancelled"})
@@ -774,7 +790,7 @@ def sanitizer_check(gpp, root, source, timeout, env, result, cancel=None):
                 except OSError:
                     return None
             _, timed_out, _ = run_limited([str(built["exe"])], san_cwd, timeout, san_env, stdin=fin, stdout=out, stderr=err, watch=watch,
-                                          cpu=timeout + 5, cancel=cancel)
+                                          cpu=timeout + 5, cancel=cancel, writable=[root], readable=[built["exe"]])
         result["timed_out"] = timed_out
         result["diagnostics"] = diags + parse_sanitizer(read_text(root / "san_err.txt", 400000))
     except Exception as exc:  # the checker must never take the trace down with it
@@ -836,7 +852,8 @@ def count_cpp(source, stdin="", timeout=5.0, cancel=None):
         run_dir.mkdir()
         with open(root / "stdin.txt", "rb") as fin, open(os.devnull, "wb") as sink:
             code, timed_out, reason = run_limited([str(built["exe"])], run_dir, timeout, run_env, stdin=fin, stdout=sink, stderr=sink,
-                                                  cpu=timeout + 1, address_space=1024 ** 3, cancel=cancel)
+                                                  cpu=timeout + 1, address_space=1024 ** 3, cancel=cancel,
+                                                  writable=[root], readable=[built["exe"]])
         if reason == "cancelled":
             return done(status="worker_error", error={"type": "Cancelled"})
         if timed_out:
@@ -845,7 +862,8 @@ def count_cpp(source, stdin="", timeout=5.0, cancel=None):
         if not gcda:                                  # killed by a signal before exit: no counters were written
             return done(status="error", error={"type": "Crash" if code and code < 0 else "NoCounts"}, exit_code=code)
         with open(root / "gcov.json", "wb") as out:
-            gcode, gtimeout, _ = run_limited([gcov, "--json-format", "--stdout", gcda[0].name], root, 10.0, env, stdout=out, cpu=10)
+            gcode, gtimeout, _ = run_limited([gcov, "--json-format", "--stdout", gcda[0].name], root, 10.0, env, stdout=out, cpu=10,
+                                             readable=[built["folder"]])
         try:
             report = json.loads(read_text(root / "gcov.json", 20_000_000))
             mine = next(f for f in report["files"] if os.path.basename(f["file"]) == SOURCE_NAME)

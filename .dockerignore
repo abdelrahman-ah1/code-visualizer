@@ -1,0 +1,10 @@
+.git
+.venv
+**/node_modules
+**/__pycache__
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+.codeviz-token
+*.trace.json
+!frontend/public/examples/*.trace.json
