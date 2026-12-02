@@ -29,7 +29,9 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   const [backend, setBackend] = useState<Backend>({ state: 'checking' });
   const [examples, setExamples] = useState<ExampleProgram[]>([]);
   const [events, setEvents] = useState(500), [timeoutChoice, setTimeoutSeconds] = useState<number | null>(null);
-  const timeout = timeoutChoice ?? (language === 'cpp' ? 5 : 2); // C++ is slower to record, so it starts at 5 s unless the user picks a limit
+  // Unless the reader picks a limit: Python 2 s; C++ is slower to record (about 2-3 ms a step under gdb), so 5 s for 500
+  // steps and 10 s for more, so a long run stops at its step limit rather than its time limit (backend cpp_default_timeout).
+  const timeout = timeoutChoice ?? (language === 'cpp' ? (events <= 500 ? 5 : 10) : 2);
   const [running, setRunning] = useState(false), [message, setMessage] = useState(''), [info, setInfo] = useState<RunInfo | null>(null);
   const [startLine, setStartLine] = useState('');   // empty: record from the beginning
   const controller = useRef<AbortController | null>(null), runId = useRef(0);
@@ -83,7 +85,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
       setMessage('Could not reach the local backend. Start it (see the box below), then press Run again.');
     } finally { if (id === runId.current) setRunning(false); }
   }
-  function cancel() { runId.current++; controller.current?.abort(); setRunning(false); setMessage('Stopped waiting. The backend run itself ends at its time limit.'); }
+  function cancel() { runId.current++; controller.current?.abort(); setRunning(false); setMessage('Cancelled. The run on this computer was stopped too.'); }
 
   return <section className={`panel run-panel${collapsed ? ' collapsed' : ''}`} aria-label="Run your code">
     <div className="run-head"><h2>Write code <small>{LANGUAGE_NAMES[language]} · runs on this computer</small></h2>

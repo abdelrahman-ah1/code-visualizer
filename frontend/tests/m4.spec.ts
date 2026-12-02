@@ -173,7 +173,7 @@ test('stale notice, cancel, and draft persistence', async ({ page }) => {
   await page.route('**/api/trace', async (route) => { await gate; await route.continue(); });
   await run(page).click();
   await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByTestId('run-error')).toContainText('Stopped waiting');
+  await expect(page.getByTestId('run-error')).toContainText('Cancelled');
   release();
   await expect(run(page)).toBeVisible();
   await expect(page.getByText(/Step 1 of/)).toHaveCount(0);

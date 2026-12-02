@@ -26,7 +26,7 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 | `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
 
-Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2), `max_events` 1 to 2000 (default 500), `start_line` 1 to 100000 (default: record from the beginning; with it, recording starts the first time that line is about to run, see `TRACE_FORMAT.md`). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
+Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2 for Python; for C++ 5 up to 500 steps and 10 above, so a long run stops at its step limit, not its time limit), `max_events` 1 to 2000 (default 500), `start_line` 1 to 100000 (default: record from the beginning; with it, recording starts the first time that line is about to run, see `TRACE_FORMAT.md`). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
 
 | Status | `error.code` | When |
 |---|---|---|
@@ -44,6 +44,21 @@ Allowed Origins are the Vite dev and preview servers on `127.0.0.1` and `localho
 **Counting runs** (`/api/count`) use the same checks and the same limit on runs at once. Status is `ok`, `error` (the program raised, crashed or did not compile), `limit` (more than `max_lines` line runs; Python, default 20 million, at most 50 million), `timeout`, `unsupported` or `worker_error`, again in an HTTP 200. A Python line counts each time it starts; a C++ line count is how often its code ran, from the compiler's own counters (a `--coverage` build run natively, read by the gcov matching the g++). A C++ program's own exit code is reported as `exit_code` and does not make the run fail. Output is discarded.
 
 Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, and is gzip-compressed when the browser accepts it.
+
+## Speed and cancelling
+
+- **C++ build cache.** A C++ run compiles the program twice (the traced build and the memory-check build), and the growth
+  estimate compiles once per input size. Identical builds are reused: the same source, compiler and flags give the same
+  folder (a hash) under the system temporary folder, or `CODEVIZ_BUILD_CACHE`; `CODEVIZ_BUILD_CACHE=off` compiles every
+  time. The 64 most recently used builds are kept. Measured: a 5-step program went from 750 ms to about 340 ms on its
+  second run, and a growth count from 109 ms to 44 ms. Each run still has its own folder for input, output and the
+  recording; a coverage build's counters go there too (`GCOV_PREFIX`), so runs of one build never share counters.
+- **C++ time limit.** Without a `timeout`, C++ gets 5 s up to 500 steps and 10 s above, so a long run stops at its step
+  limit, not its time limit (2,000 steps take about 4.5 s under gdb).
+- **Cancelling.** When the browser drops a `/api/trace` or `/api/count` request (Cancel, a closed tab, a reload), the
+  server notices within about 0.2 s and kills the program's process group: the compiler, gdb, the memory-check run or the
+  Python worker. The run slot is free at once instead of at the time limit. (The guard is a plain ASGI middleware for
+  this: Starlette's `@app.middleware` wrapper hid the disconnect from the endpoint.)
 
 ## Tests and measurements
 
