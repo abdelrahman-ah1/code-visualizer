@@ -83,7 +83,7 @@ Work on a branch and open a pull request; CI (`.github/workflows/ci.yml`) runs t
 ```sh
 npx tsc --noEmit        # types
 npx vitest run          # unit tests
-npx playwright test     # browser tests (starts the dev server and the backend; see "Checks" below)
+npx playwright test     # browser tests in Chromium, Firefox and WebKit (starts the dev server and the backend; see "Checks" below)
 ```
 
 `docs/frontend/WALKTHROUGH.md` (repository root) explains each file. The bundled recordings in `public/examples/` are written by `make_examples.py`, never by hand.
@@ -160,11 +160,11 @@ From `frontend`:
 ```sh
 npm test
 npm run build
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 npm run test:ui
 ```
 
-The last two commands are optional for normal use, required for browser tests. Playwright's Chromium download needs internet and extra disk space. A Linux developer with Chrome installed can instead run `CHROME_BIN=/usr/bin/google-chrome npm run test:ui`. The normal browser test command starts and stops its own development server.
+The last two commands are optional for normal use, required for browser tests. The browser downloads need internet and extra disk space (on Linux, `npx playwright install --with-deps ...` also installs the system libraries Firefox and WebKit need). To test in one browser, add `-- --project=chromium` (or `firefox`, `webkit`). A Linux developer with Chrome installed can run the Chromium project with `CHROME_BIN=/usr/bin/google-chrome npm run test:ui -- --project=chromium`. The normal browser test command starts and stops its own development server.
 
 `npm run build` type-checks and creates `dist/`. To inspect that production build, run `npm run preview`. `node_modules`, `dist`, `test-results` and `playwright-report` are generated, and `.gitignore` keeps them out of commits.
 

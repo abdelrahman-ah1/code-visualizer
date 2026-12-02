@@ -79,7 +79,7 @@ python3.12 trace_capture.py fixtures/05_alias.py -o alias.trace.json
 pip install pytest
 python -m pytest -q test_trace.py backend/tests     # tracers, API, C++ (needs g++ and gdb)
 cd frontend && npx tsc --noEmit && npx vitest run   # types and unit tests
-cd frontend && npx playwright test                  # browser tests
+cd frontend && npx playwright test                  # browser tests in Chromium, Firefox and WebKit (--project=chromium for one)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request.
