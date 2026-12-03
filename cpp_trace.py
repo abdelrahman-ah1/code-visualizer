@@ -257,7 +257,7 @@ def leaf_pids(pid):
 
 
 def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None, cancel=None,
-                writable=(), readable=(), file_bytes=FILE_LIMIT_BYTES):
+                writable=(), readable=(), file_bytes=None):
     """Run a child in its own process group, in the sandbox (sandbox.py) when one is in use. Returns (returncode, timed_out, reason).
 
     watch: optional callable polled every 50 ms; returning a string kills the child with that reason.
@@ -266,7 +266,8 @@ def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, wa
     """
     cmd = sandbox.wrap(cmd, writable=[cwd, *writable], readable=readable, cwd=cwd)
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
-                            stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space, file_bytes))
+                            stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space) if file_bytes is None
+                            else limiter(cpu or timeout + 2, address_space, file_bytes))
     deadline, reason = time.monotonic() + timeout, None
     exited = exit_waiter(proc)
     try:
