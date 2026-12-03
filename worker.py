@@ -666,5 +666,22 @@ def _parse_failure(exc):
     return error, found
 
 
+def wait_for_go():
+    """Warm start (trace_capture.WarmPool): everything is imported, so wait for the launcher's "go" on stdin, then put
+    /dev/null in its place, as in a cold start: the program's input comes from the request, never from the pipe."""
+    import os
+    import resource  # noqa: F401  (imported here, before the run, like the rest)
+    go = sys.stdin.buffer.readline()
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.close(devnull)
+    if go != b"go\n":                 # the launcher stopped without a run (a server shutting down)
+        sys.exit(0)
+
+
 if __name__ == "__main__":
-    run(Path(sys.argv[1]))
+    if sys.argv[1] == "--wait":
+        wait_for_go()
+        run(Path(sys.argv[2]))
+    else:
+        run(Path(sys.argv[1]))

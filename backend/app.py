@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from trace_capture import capture, count  # noqa: E402  (needs ROOT on sys.path first)
+from trace_capture import capture, count, keep_warm  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version, warm_precompiled_headers  # noqa: E402
 import sandbox  # noqa: E402
 import trace_pool  # noqa: E402
@@ -129,6 +129,9 @@ def acquire_token_file(path):
 # Make the precompiled <bits/stdc++.h> (cpp_trace.precompiled_stdcxx) in the background at start, so the first visitor
 # whose program includes it does not wait about 10 s for it. On by default in public mode; CODEVIZ_WARM=1/0 overrides.
 WARM_AT_START = os.environ.get("CODEVIZ_WARM", "1" if PUBLIC else "0").strip().lower() in ("1", "true", "yes", "on")
+# Python workers kept started and waiting (trace_capture.WarmPool), for recording and for counting each: a small run then
+# skips the interpreter start and the worker's imports. Each still serves one run and ends. 2 by default in public mode.
+WARM_WORKERS = int(os.environ.get("CODEVIZ_WARM_WORKERS") or (2 if PUBLIC else 0))
 
 
 @asynccontextmanager
@@ -142,13 +145,19 @@ async def lifespan(_app):
                                "(see backend/README.md, Deploying). The server will not start without it.")
         os.environ["CODEVIZ_SANDBOX"] = "on"     # and if it stops working later, runs are refused, never unsandboxed
         _app.state.token = None
-        yield
+        keep_warm(WARM_WORKERS)
+        try:
+            yield
+        finally:
+            keep_warm(0)
         return
     token, fd = acquire_token_file(token_path())
     _app.state.token = token
+    keep_warm(WARM_WORKERS)
     try:
         yield
     finally:
+        keep_warm(0)
         # The file stays on exit (a leftover token opens nothing without a backend); closing the
         # descriptor releases the lock so the next backend can take over.
         _app.state.token = None
@@ -337,7 +346,7 @@ def cpp_status():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
-            "public": PUBLIC, "sandbox": sandbox.status(), "cache": _cache.status()}
+            "public": PUBLIC, "sandbox": sandbox.status(), "cache": _cache.status(), "warm_workers": WARM_WORKERS}
 
 
 def title_of(stem: str) -> str:

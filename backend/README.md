@@ -21,7 +21,7 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 
 | Request | Answer |
 |---|---|
-| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}, public, sandbox, cache: {on, entries, bytes, max_bytes, hits, misses, waits}}` |
+| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}, public, sandbox, cache: {on, entries, bytes, max_bytes, hits, misses, waits}, warm_workers}` |
 | `GET /api/examples` | `{examples: [{id, title, source, stdin}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/` |
 | `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
@@ -59,6 +59,15 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   cache is in the server's memory, so a restart empties it. A cached answer still counts against a visitor's limits,
   but needs no run slot. Measured on a public server: a 35-step Python run 59 ms the first time, 1.0 ms after; a
   1,806-step run 204 ms, then 1.0 ms; a C++ linked list 431 ms, then 1.3 ms.
+- **Warm workers** (`trace_capture.WarmPool`). A Python run used to start a new interpreter in a new sandbox and load
+  the worker's imports, about 30 ms of a 46 ms small run. Now `CODEVIZ_WARM_WORKERS` workers (default 2 in public
+  mode, 0 locally) for recording and as many for counting are started ahead of time, exactly as a run would start them:
+  the same sandbox, their own new temporary folder and session. Each loads its imports and waits on a pipe; a run
+  writes its request into that worker's folder and sends "go", then the worker applies its limits and runs as before,
+  with `/dev/null` put in place of the pipe so the program reads only the request's input. Every worker serves one run
+  and ends, so runs share nothing, and a replacement starts in the background. A worker started under other settings
+  (sandbox mode, environment) is thrown away instead of used. Measured on a public server with the cache off: a 35-step
+  run went from 48 ms to 14 ms, a 1,806-step run from 202 ms to 164 ms, and a counting run from 33 ms to 8 ms.
 - **C++ build cache.** A C++ run compiles the program twice (the traced build and the memory-check build), and the growth
   estimate compiles once per input size. Identical builds are reused: the same source, compiler and flags give the same
   folder (a hash) under the system temporary folder, or `CODEVIZ_BUILD_CACHE`; `CODEVIZ_BUILD_CACHE=off` compiles every
@@ -147,6 +156,7 @@ What public mode (`CODEVIZ_PUBLIC=1`) changes:
 | Per visitor (one browser) | no limit | `CODEVIZ_RUNS_PER_CLIENT` (2) at once, `CODEVIZ_RUNS_PER_MINUTE` (60); then 429 `busy` / `rate_limited` |
 | Per network address | no limit | `CODEVIZ_RUNS_PER_ADDRESS` (32) at once, `CODEVIZ_RUNS_PER_ADDRESS_MINUTE` (600); then 429 `busy` / `rate_limited` |
 | Repeat-run cache (`CODEVIZ_CACHE_MB`) | off | 64 MB ([Speed and cancelling](#speed-and-cancelling)) |
+| Warm Python workers (`CODEVIZ_WARM_WORKERS`) | 0 | 2 for recording, 2 for counting |
 | Frontend | the Vite dev or preview server | `frontend/dist` (or `CODEVIZ_STATIC`) from the same address |
 | Headers | | `nosniff`, `no-referrer`, no framing |
 
