@@ -85,8 +85,9 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   of a small program went from about 500 ms to about 375 ms.
 - **Statically linked traced build.** gdb spent about 115 ms of every traced run loading and following the shared
   libraries while the program started (the dynamic loader, libc, libstdc++, libm). The traced build is now linked with
-  `-static`, so there are none: a 4-step program went from 268 ms to 99 ms (120 ms through a sandboxed public server), and the linked-list example from 431 ms to 184 ms through that server. The
-  program's own debug information is unchanged, and the libraries' code inside it has none, as before. gdb used to load
+  `-static`, so there are none: a 4-step program went from 268 ms to 99 ms (120 ms through a sandboxed public
+  server), and the linked-list example from 431 ms to 184 ms through that server. The program's own debug information
+  is unchanged, and the libraries' code inside it has none, as before. gdb used to load
   libstdc++'s own printers (which draw strings, vectors, maps...) along with the shared libstdc++; the worker now
   registers them itself, from the folder libstdc++'s auto-load script names. The memory-check build stays dynamic (the
   sanitizers need it). A program that reads memory after freeing it, or an uninitialised array, may show different
