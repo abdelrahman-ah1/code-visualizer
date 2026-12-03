@@ -12,6 +12,7 @@ Two ways to run it (see README):
 """
 import asyncio
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -42,6 +43,7 @@ from trace_capture import capture, count  # noqa: E402  (needs ROOT on sys.path 
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version, warm_precompiled_headers  # noqa: E402
 import sandbox  # noqa: E402
 import trace_pool  # noqa: E402
+from backend.run_cache import KEPT_STATUSES, RunCache, pack, status_of, unstable  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -68,6 +70,9 @@ RUNS_PER_ADDRESS_MINUTE = int(os.environ.get("CODEVIZ_RUNS_PER_ADDRESS_MINUTE") 
 VISITOR_SECRET = os.environ.get("CODEVIZ_SECRET", "").encode() or secrets.token_bytes(32)
 VISITOR_COOKIE = "codeviz_visitor"
 STATIC_DIR = Path(os.environ.get("CODEVIZ_STATIC") or ROOT / "frontend" / "dist")
+# Memory for the repeat-run cache (backend/run_cache.py), in MB. On by default in public mode only: a local program may
+# read your own files, which can change between two runs of the same source.
+CACHE_MB = float(os.environ.get("CODEVIZ_CACHE_MB") or (64 if PUBLIC else 0))
 
 
 log = logging.getLogger("codeviz.backend")
@@ -332,7 +337,7 @@ def cpp_status():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
-            "public": PUBLIC, "sandbox": sandbox.status()}
+            "public": PUBLIC, "sandbox": sandbox.status(), "cache": _cache.status()}
 
 
 def title_of(stem: str) -> str:
@@ -423,30 +428,93 @@ def visitor_of(request: Request):
     return getattr(request.state, "visitor", None) or "address:" + client_of(request)
 
 
-async def take_slot(request: Request):
-    """Start a run: None when it may go (call give_slot afterwards), else the error response. Local mode: a free slot or
-    429 at once. Public mode: the visitor's own limits first, then a wait of up to QUEUE_SECONDS for a free slot, given up
-    when the browser leaves."""
+def admit(request: Request):
+    """None when this request may go on (call leave afterwards), else the error response: runs switched off, or (public
+    mode) the visitor's or the network's limits reached. An answer from the repeat-run cache counts against the visitor's
+    limits too, though it needs no slot."""
     if sandbox.refused():
         return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
     if PUBLIC:
-        refused = _visitors.admit(visitor_of(request), client_of(request))
-        if refused is not None:
-            return refused
+        return _visitors.admit(visitor_of(request), client_of(request))
+    return None
+
+
+def leave(request: Request):
+    if PUBLIC:
+        _visitors.leave(visitor_of(request), client_of(request))
+
+
+async def wait_for_slot(request: Request):
+    """Take one of the server's run slots: None when taken (release _slots afterwards), else the error response. Local
+    mode: a free slot or 429 at once. Public mode: a wait of up to QUEUE_SECONDS, given up when the browser leaves."""
     deadline = time.monotonic() + QUEUE_SECONDS
     while not _slots.acquire(blocking=False):
         if time.monotonic() >= deadline or await request.is_disconnected():
-            if PUBLIC:
-                _visitors.leave(visitor_of(request), client_of(request))
             return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
         await asyncio.sleep(0.1)
     return None
 
 
-def give_slot(request: Request):
-    _slots.release()
-    if PUBLIC:
-        _visitors.leave(visitor_of(request), client_of(request))
+_cache = RunCache(CACHE_MB * 1024 * 1024)
+
+
+def cache_key(endpoint, language, source, *rest):
+    """The repeat-run cache's key for this run, or None when it must run every time (cache off, or a program that reads
+    the clock or random numbers)."""
+    if not _cache.on or unstable(language, source):
+        return None
+    return RunCache.key(endpoint, language, source, *rest)
+
+
+def packed_response(request: Request, packed, timing, hit):
+    """An answer kept gzip-compressed: sent as it is to a browser that accepts gzip (all do), so neither a repeat nor the
+    first run compresses it twice; unpacked for a client that does not."""
+    headers = {"Cache-Control": "no-store", "Vary": "Accept-Encoding", "X-Codeviz-Cache": "hit" if hit else "miss"}
+    if timing:
+        headers["Server-Timing"] = timing
+    if "gzip" in (request.headers.get("accept-encoding") or "").lower():
+        return Response(packed, media_type="application/json", headers=dict(headers, **{"Content-Encoding": "gzip"}))
+    return Response(gzip.decompress(packed), media_type="application/json", headers=headers)
+
+
+async def answer(request: Request, key, run):
+    """Run a program once and answer, through the repeat-run cache when `key` is not None. `run()` returns an error
+    response, or (the run's status, the answer's JSON text, a Server-Timing value or None)."""
+    refused = admit(request)
+    if refused is not None:
+        return refused
+    try:
+        done = None
+        while key is not None:
+            packed = _cache.get(key)
+            if packed is not None:
+                return packed_response(request, packed, "cache;desc=hit", hit=True)
+            done = await _cache.lead_or_wait(key)        # an identical run already going: wait for it, then look again
+            if done is not None:
+                break
+        try:
+            refused = await wait_for_slot(request)
+            if refused is not None:
+                return refused
+            try:
+                result = await run()
+            finally:
+                _slots.release()
+            if isinstance(result, Response):
+                return result
+            status, body, timing = result
+            if done is None:
+                headers = {"Cache-Control": "no-store", **({"Server-Timing": timing} if timing else {})}
+                return Response(body, media_type="application/json", headers=headers)
+            packed = await run_in_threadpool(pack, body)
+            if status in KEPT_STATUSES:
+                _cache.put(key, packed)
+            return packed_response(request, packed, timing, hit=False)
+        finally:
+            if done is not None:
+                _cache.finish(key, done)
+    finally:
+        leave(request)
 
 
 async def run_cancellable(request: Request, work):
@@ -495,18 +563,17 @@ async def trace(req: TraceRequest, request: Request):
     """
     if req.language == "cpp" and req.max_events > CPP_MAX_EVENTS:
         return fail(422, "invalid_request", f"max_events: C++ records at most {CPP_MAX_EVENTS} steps (about 1 ms each under gdb)")
-    refused = await take_slot(request)
-    if refused is not None:
-        return refused
-    try:
+    timeout = req.timeout or (cpp_default_timeout if req.language == "cpp" else python_default_timeout)(req.max_events)
+
+    async def run():
         started = time.perf_counter()
         try:
             if req.language == "cpp":
                 result = await run_cancellable(request, lambda cancel: capture_cpp(
-                    req.source, req.stdin, req.timeout or cpp_default_timeout(req.max_events), req.max_events, start_line=req.start_line, cancel=cancel))
+                    req.source, req.stdin, timeout, req.max_events, start_line=req.start_line, cancel=cancel))
             else:
                 result = await run_cancellable(request, lambda cancel: capture(
-                    req.source, req.stdin, req.timeout or python_default_timeout(req.max_events), req.max_events, as_json=True, pooled=req.pooled, start_line=req.start_line, cancel=cancel))
+                    req.source, req.stdin, timeout, req.max_events, as_json=True, pooled=req.pooled, start_line=req.start_line, cancel=cancel))
         except sandbox.SandboxUnavailable:
             return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
         except ValueError as exc:  # size limits checked in bytes by the launchers
@@ -517,17 +584,19 @@ async def trace(req: TraceRequest, request: Request):
         captured = time.perf_counter()
         # json.dumps directly: returning the dict would make FastAPI walk all ~100k values first.
         if isinstance(result, str):
+            status = status_of(result)
             body = smaller_python(result) if req.pooled else result
-        elif req.pooled:
-            body = trace_pool.smaller(result)[0]        # C++: compact form made here, when it is smaller
         else:
-            body = json.dumps(result, ensure_ascii=True, allow_nan=False)
+            status = result.get("status")
+            if req.pooled:
+                body = trace_pool.smaller(result)[0]        # C++: compact form made here, when it is smaller
+            else:
+                body = json.dumps(result, ensure_ascii=True, allow_nan=False)
         encoded = time.perf_counter()
-    finally:
-        give_slot(request)
-    timing = f"capture;dur={(captured - started) * 1000:.1f}, encode;dur={(encoded - captured) * 1000:.1f}"
-    return Response(body, media_type="application/json",
-                    headers={"Server-Timing": timing, "Cache-Control": "no-store"})
+        return status, body, f"capture;dur={(captured - started) * 1000:.1f}, encode;dur={(encoded - captured) * 1000:.1f}"
+
+    return await answer(request, cache_key("trace", req.language, req.source, req.stdin, timeout, req.max_events, req.pooled,
+                                           req.start_line), run)
 
 
 @app.post("/api/count")
@@ -536,22 +605,22 @@ async def count_run(req: CountRequest, request: Request):
 
     The growth estimate calls this once per input size. Like /api/trace, a program's own failure (an exception, a
     timeout, a crash) comes back as HTTP 200 with that status; HTTP errors are for requests that never ran."""
-    refused = await take_slot(request)
-    if refused is not None:
-        return refused
-    try:
-        if req.language == "cpp":
-            return await run_cancellable(request, lambda cancel: count_cpp(req.source, req.stdin, req.timeout, cancel=cancel))
-        return await run_cancellable(request, lambda cancel: count(req.source, req.stdin, req.timeout, req.max_lines, cancel=cancel))
-    except sandbox.SandboxUnavailable:
-        return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
-    except ValueError as exc:
-        return fail(413, "too_large", str(exc))
-    except Exception as exc:  # a launcher bug must not take the server down
-        log.exception("Counter failed (language=%s)", req.language)
-        return fail(500, "counter_failed", f"The counter failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
-    finally:
-        give_slot(request)
+    async def run():
+        try:
+            if req.language == "cpp":
+                result = await run_cancellable(request, lambda cancel: count_cpp(req.source, req.stdin, req.timeout, cancel=cancel))
+            else:
+                result = await run_cancellable(request, lambda cancel: count(req.source, req.stdin, req.timeout, req.max_lines, cancel=cancel))
+        except sandbox.SandboxUnavailable:
+            return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
+        except ValueError as exc:
+            return fail(413, "too_large", str(exc))
+        except Exception as exc:  # a launcher bug must not take the server down
+            log.exception("Counter failed (language=%s)", req.language)
+            return fail(500, "counter_failed", f"The counter failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
+        return result.get("status"), json.dumps(result, ensure_ascii=True, allow_nan=False), None
+
+    return await answer(request, cache_key("count", req.language, req.source, req.stdin, req.timeout, req.max_lines), run)
 
 
 # Public mode: the built frontend (npm run build) from the same address, so the page and /api share one origin. Mounted

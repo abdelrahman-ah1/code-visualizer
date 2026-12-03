@@ -21,7 +21,7 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 
 | Request | Answer |
 |---|---|
-| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}}` |
+| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}, public, sandbox, cache: {on, entries, bytes, max_bytes, hits, misses, waits}}` |
 | `GET /api/examples` | `{examples: [{id, title, source, stdin}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/` |
 | `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
@@ -43,10 +43,22 @@ Allowed Origins are the Vite dev and preview servers on `127.0.0.1` and `localho
 
 **Counting runs** (`/api/count`) use the same checks and the same limit on runs at once. Status is `ok`, `error` (the program raised, crashed or did not compile), `limit` (more than `max_lines` line runs; Python, default 20 million, at most 50 million), `timeout`, `unsupported` or `worker_error`, again in an HTTP 200. A Python line counts each time it starts; a C++ line count is how often its code ran, from the compiler's own counters (a `--coverage` build run natively, read by the gcov matching the g++). A C++ program's own exit code is reported as `exit_code` and does not make the run fail. Output is discarded.
 
-Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, and is gzip-compressed when the browser accepts it.
+Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`cache;desc=hit` for an answer from the repeat-run cache), and is gzip-compressed when the browser accepts it. With the cache on, answers also carry `X-Codeviz-Cache: hit` or `miss`.
 
 ## Speed and cancelling
 
+- **Repeat-run cache** (`backend/run_cache.py`). The same program with the same input and limits gives the same
+  recording, so a repeat of a `/api/trace` or `/api/count` request is answered from memory: a class example opened by
+  100 students costs one run. Identical requests that arrive while the first is still running wait for it instead of
+  starting their own. Only finished answers are kept (`ok`, `error`, `trace_limit`, `output_limit`, `unsupported`, and
+  `/api/count`'s `limit`), never a `timeout` or `worker_error`. Programs that read the clock or random numbers are
+  always run: in Python an import of `random`, `time`, `datetime`, `secrets`, `uuid` or `os`, a dynamic import, `exec`
+  or `eval`; in C++ a call such as `rand(` or `time(`, or `<random>`, `<chrono>` or `<ctime>`. Answers are kept
+  gzip-compressed and sent as they are to browsers (all accept gzip), least recently used dropped first, within
+  `CODEVIZ_CACHE_MB` (default 64 in public mode, 0 = off in local mode, where a program may read your own files). The
+  cache is in the server's memory, so a restart empties it. A cached answer still counts against a visitor's limits,
+  but needs no run slot. Measured on a public server: a 35-step Python run 59 ms the first time, 1.0 ms after; a
+  1,806-step run 204 ms, then 1.0 ms; a C++ linked list 431 ms, then 1.3 ms.
 - **C++ build cache.** A C++ run compiles the program twice (the traced build and the memory-check build), and the growth
   estimate compiles once per input size. Identical builds are reused: the same source, compiler and flags give the same
   folder (a hash) under the system temporary folder, or `CODEVIZ_BUILD_CACHE`; `CODEVIZ_BUILD_CACHE=off` compiles every
@@ -134,6 +146,7 @@ What public mode (`CODEVIZ_PUBLIC=1`) changes:
 | When all are busy | 429 at once | waits up to `CODEVIZ_QUEUE_SECONDS` (20) for a slot, then 429 |
 | Per visitor (one browser) | no limit | `CODEVIZ_RUNS_PER_CLIENT` (2) at once, `CODEVIZ_RUNS_PER_MINUTE` (60); then 429 `busy` / `rate_limited` |
 | Per network address | no limit | `CODEVIZ_RUNS_PER_ADDRESS` (32) at once, `CODEVIZ_RUNS_PER_ADDRESS_MINUTE` (600); then 429 `busy` / `rate_limited` |
+| Repeat-run cache (`CODEVIZ_CACHE_MB`) | off | 64 MB ([Speed and cancelling](#speed-and-cancelling)) |
 | Frontend | the Vite dev or preview server | `frontend/dist` (or `CODEVIZ_STATIC`) from the same address |
 | Headers | | `nosniff`, `no-referrer`, no framing |
 
