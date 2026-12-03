@@ -39,6 +39,7 @@ if str(ROOT) not in sys.path:
 from trace_capture import capture, count  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version, warm_precompiled_headers  # noqa: E402
 import sandbox  # noqa: E402
+import trace_pool  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -241,9 +242,18 @@ class TraceRequest(BaseModel):
     stdin: str = Field(default="", max_length=8192)
     language: Literal["python", "cpp"] = "python"
     timeout: Optional[float] = Field(default=None, ge=0.05, le=10)   # default: 2 s Python; C++ by step limit (cpp_default_timeout)
-    max_events: int = Field(default=500, ge=1, le=2000)
-    pooled: bool = False   # Python only: answer in node-pool/2 (each distinct node written once); default is the plain 1.0 shape
+    max_events: int = Field(default=500, ge=1, le=10000)   # C++ at most CPP_MAX_EVENTS (checked in trace())
+    pooled: bool = False   # answer in the compact form (node-pool/2 or /3) when it is smaller; default is the plain 1.0 shape
     start_line: Optional[int] = Field(default=None, ge=1, le=100000)   # record only from the first time this line is about to run
+
+
+CPP_MAX_EVENTS = 2000
+
+
+def python_default_timeout(max_events):
+    """Python records 10,000 steps in 0.3 s (a few numbers visible) to 2.5 s (a 250-node list visible): 2 s covers 2,000
+    steps of anything, 5 s covers 10,000."""
+    return 2.0 if max_events <= 2000 else 5.0
 
 
 def cpp_default_timeout(max_events):
@@ -386,6 +396,22 @@ async def run_cancellable(request: Request, work):
         watcher.cancel()
 
 
+COMPARE_BELOW = 2_000_000
+
+
+def smaller_python(compact):
+    """The Python recorder writes the compact form while it runs. For a run whose visible state is a few numbers there is
+    nothing to share and the compact form is no smaller, so send the plain one then. Only compact texts under 2 MB are
+    compared (rebuilding the plain form costs about 10 ms per MB); a larger one has state to share and wins."""
+    if len(compact) >= COMPARE_BELOW:
+        return compact
+    try:
+        plain = json.dumps(trace_pool.decode(json.loads(compact)), ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    except (ValueError, KeyError, IndexError, TypeError):
+        return compact
+    return plain if len(plain) <= len(compact) else compact
+
+
 @app.post("/api/trace")
 async def trace(req: TraceRequest, request: Request):
     """Run the tracer once and return the canonical trace (codeviz.trace/1.0) unchanged.
@@ -394,6 +420,8 @@ async def trace(req: TraceRequest, request: Request):
     status inside the trace: a run that failed is still a recording the UI can replay.
     HTTP errors are reserved for requests that never reached the tracer.
     """
+    if req.language == "cpp" and req.max_events > CPP_MAX_EVENTS:
+        return fail(422, "invalid_request", f"max_events: C++ records at most {CPP_MAX_EVENTS} steps (about 1 ms each under gdb)")
     refused = await take_slot(request)
     if refused is not None:
         return refused
@@ -405,7 +433,7 @@ async def trace(req: TraceRequest, request: Request):
                     req.source, req.stdin, req.timeout or cpp_default_timeout(req.max_events), req.max_events, start_line=req.start_line, cancel=cancel))
             else:
                 result = await run_cancellable(request, lambda cancel: capture(
-                    req.source, req.stdin, req.timeout or 2.0, req.max_events, as_json=True, pooled=req.pooled, start_line=req.start_line, cancel=cancel))
+                    req.source, req.stdin, req.timeout or python_default_timeout(req.max_events), req.max_events, as_json=True, pooled=req.pooled, start_line=req.start_line, cancel=cancel))
         except sandbox.SandboxUnavailable:
             return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
         except ValueError as exc:  # size limits checked in bytes by the launchers
@@ -415,7 +443,12 @@ async def trace(req: TraceRequest, request: Request):
             return fail(500, "tracer_failed", f"The tracer failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
         captured = time.perf_counter()
         # json.dumps directly: returning the dict would make FastAPI walk all ~100k values first.
-        body = result if isinstance(result, str) else json.dumps(result, ensure_ascii=True, allow_nan=False)
+        if isinstance(result, str):
+            body = smaller_python(result) if req.pooled else result
+        elif req.pooled:
+            body = trace_pool.smaller(result)[0]        # C++: compact form made here, when it is smaller
+        else:
+            body = json.dumps(result, ensure_ascii=True, allow_nan=False)
         encoded = time.perf_counter()
     finally:
         give_slot(request)

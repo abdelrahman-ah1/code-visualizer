@@ -26,7 +26,7 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 | `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
 
-Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default 2 for Python; for C++ 5 up to 500 steps and 10 above, so a long run stops at its step limit, not its time limit), `max_events` 1 to 2000 (default 500), `start_line` 1 to 100000 (default: record from the beginning; with it, recording starts the first time that line is about to run, see `TRACE_FORMAT.md`). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
+Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default for Python 2 up to 2,000 steps and 5 above; for C++ 5 up to 500 steps and 10 above, so a long run stops at its step limit, not its time limit), `max_events` 1 to 10,000 for Python and 1 to 2,000 for C++ (default 500; C++ steps cost about 1 ms each under gdb), `pooled` (answer in the compact form when it is smaller, see [Speed and cancelling](#speed-and-cancelling)), `start_line` 1 to 100000 (default: record from the beginning; with it, recording starts the first time that line is about to run, see `TRACE_FORMAT.md`). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
 
 | Status | `error.code` | When |
 |---|---|---|
@@ -63,6 +63,12 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, a
   objdump is kept beside a cached build, and finished tools are noticed at once instead of on a 20 ms tick: a repeat run
   of a small program went from about 500 ms to about 375 ms. What remains is mostly gdb itself (about 50 ms to start,
   the rest running the program step by step), which cannot be shared between visitors.
+- **Compact answers.** With `pooled: true` (the page always asks), a recording is sent in the compact form
+  (`node-pool/2` or `/3`, `TRACE_FORMAT.md`) when that is smaller, for both languages; otherwise in the plain form. The
+  Python recorder writes the compact form as it runs; a C++ recording is converted after the run (`trace_pool.py`). Over
+  51 C++ test programs, 5.9 MB plain became 0.94 MB. A run whose visible state is a few numbers has nothing to share and
+  is sent plain. With it, Python runs may record up to 10,000 steps: a 10,000-step run over a 250-node list is 7 MB
+  compact (36 MB plain) and opens in the viewer in about 0.7 s.
 - **C++ time limit.** Without a `timeout`, C++ gets 5 s up to 500 steps and 10 s above, so a long run stops at its step
   limit, not its time limit (2,000 steps take about 4.5 s under gdb).
 - **Cancelling.** When the browser drops a `/api/trace` or `/api/count` request (Cancel, a closed tab, a reload), the

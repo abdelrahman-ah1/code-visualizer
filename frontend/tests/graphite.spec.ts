@@ -50,3 +50,17 @@ test('Cancel frees the run on this computer: two cancelled slow runs do not bloc
   await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 8000 });   // not "2 runs are already in progress"
   expect(Date.now() - started).toBeLessThan(8000);
 });
+
+test('Python can record 10,000 steps (sent compact); C++ offers at most 2,000', async ({ page }) => {
+  test.setTimeout(60000);
+  await page.goto('/');
+  await expect(page.getByTestId('backend-state')).toContainText('Backend online');
+  await page.getByLabel('Python source code').fill('t = 0\nfor i in range(6000):\n    t += i\n');
+  await page.getByLabel('Event limit').selectOption('10000');
+  await expect(page.getByLabel('Time limit')).toHaveValue('5');
+  await page.getByRole('button', { name: 'Run and record' }).click();
+  await expect(page.getByText('Step 1 of 10000')).toBeVisible({ timeout: 30000 });
+  await page.reload();
+  await page.getByLabel('Language').selectOption('cpp');
+  await expect(page.getByLabel('Event limit').locator('option')).toHaveText(['500', '1000', '2000']);
+});

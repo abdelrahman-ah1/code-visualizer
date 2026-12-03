@@ -31,12 +31,12 @@ Visualizer, an open-source tool that records the execution of Python and C++ pro
 forward and backward as diagrams of stack frames, heap objects and pointers. Python is recorded with
 \texttt{sys.settrace} and C++ with GDB, into one versioned trace format; C++ runs are paired with an
 AddressSanitizer run whose memory errors are shown on the source lines involved. A compact trace encoding stores each
-distinct heap node once and a changed node as a delta, shrinking heap-heavy recordings 3.9$\times$ while keeping a
-snapshot for every step. Every run executes in a namespace sandbox with no network and no access to files outside the
+distinct heap node once and a changed node as a delta, shrinking heap-heavy Python recordings 3.9$\times$ and C++
+recordings 6.3$\times$ while keeping a snapshot for every step, which lets Python runs record 10,000 steps. Every run executes in a namespace sandbox with no network and no access to files outside the
 run, at a measured cost of 5\,ms per Python run and 28\,ms per C++ run. Evaluation shows that recordings match states
 worked out by hand for all 11 reference programs, that C++ recordings have identical steps across g++ 11 to 14 for all
 10 bundled examples, that every one of 11 limits ends in a usable, labelled partial recording, and that replay stays at
-the browser's frame rate for recordings of up to 2,000 steps and 3.4\,MB.
+the browser's frame rate for recordings of up to 10,000 steps.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -121,7 +121,7 @@ can run untrusted code.
 Python and C++ & Yes & Separate tools & Yes \\ \hline
 Backward stepping & Yes & Limited & Yes (saved snapshots) \\ \hline
 Breakpoints and watches in replay & Partial & Live only & Yes \\ \hline
-Long runs & No ($>$1,000 steps unsupported) & Yes & Up to 2,000 steps per run \\ \hline
+Long runs & No ($>$1,000 steps unsupported) & Yes & 10,000 steps (Python), 2,000 (C++) \\ \hline
 C++ memory findings & Partial (Valgrind) & Other tools & Yes (ASan, UBSan, LSan) \\ \hline
 Untrusted code & Server-side & No & Namespace sandbox \\ \hline
 Designed for learners & Yes & No & Yes \\ \hline
@@ -207,8 +207,9 @@ repetition. In the \texttt{node-pool/2} encoding each distinct heap node is stor
 canonical text, and each event's heap maps identifiers to pool positions; distinct frame lists are pooled the same way,
 and program output is stored once with a per-step length. \texttt{node-pool/3} additionally stores a new version of an
 object as a reference to its previous version plus the fields that changed and the items appended. The viewer expands
-a compact trace back to the plain format with strict checks (no forward references, at most 10,000 events and 20\,MiB
-expanded), so the replay code is shared.
+a compact trace back to the plain format with strict checks (no forward references, at most 10,000 events and 64\,MiB
+of expanded state), so the replay code is shared. The Python recorder writes the compact form while it runs; a C++
+recording is converted after the run. The backend sends whichever form is smaller.
 
 \subsection{Replay and Layout Stability}
 Replay works only on saved snapshots and never re-runs the program, so moving to any step is a lookup. Breakpoints and
@@ -216,6 +217,14 @@ watches work in both directions. Structure views detect arrays, grids, linked li
 tidy-tree layout and graphs a layered layout with crossing reduction. Following the mental-map principle
 \cite{misue1995}, each object keeps its position from the previous step unless it would move more than half a slot or
 overlap a neighbour. Fig.~\ref{fig:ui} shows the replay screen during a linked-list reversal.
+
+Three views go beyond stepping. A \emph{call tree} draws every call of the run with its arguments and result, highlights
+the calls on the current stack and marks repeated calls with the same arguments, which exposes redundant recursion. A
+\emph{prediction mode}, off by default, asks one multiple-choice question before each step (``What will \texttt{x}
+be?'' or ``Which line runs next?''), built deterministically from the recording, and reveals the step only after an
+answer. A \emph{cost view} counts how often each line runs in an unrecorded run, and estimates how the work grows by
+running the program at several input sizes and fitting candidate curves, saying so when two curves fit almost equally
+well.
 
 \begin{figure*}[t]
 \centering
@@ -335,8 +344,10 @@ program at every line.
 Table~\ref{tab:compact} compares the plain and compact encodings. For heap-heavy recordings the compact form is
 3.9$\times$ smaller, and still about 25\% smaller after gzip, because each list node is stored once instead of at every
 step. For a loop whose visible state is a few integers there is nothing to share, and the compact form is the same size
-before compression and larger after it. This suggests choosing the encoding per recording, which the offline export
-already does by keeping whichever form is smaller.
+before compression and larger after it, so the backend sends the plain form in that case. C++ recordings benefit
+most: over all 51 C++ test programs, 5.9\,MB of plain recordings became 0.94\,MB as sent (6.3$\times$ smaller), and
+every one decoded back to exactly the plain recording. The smaller traces make a higher step limit practical: a
+10,000-step Python run that walks a 250-node list is 7.1\,MB compact, against 36.4\,MB plain.
 
 \begin{table}[t]
 \caption{Plain Versus Compact Trace Size (Python)}
@@ -377,8 +388,9 @@ Small (\texttt{<vector>}) & 680 & 657 & 381 \\ \hline
 \subsection{Replay Responsiveness and Layout Checks}
 Replay was measured in a production build by timing each step until two animation frames later, so 33.3\,ms is the
 floor of the method at 60\,Hz. On a normal CPU, stepping, jumping to the first or last step and seeking stayed at that
-floor for all three recordings (Table~\ref{tab:replay}), with no long tasks: a step reads one snapshot and lays out one
-scene, so the length of a recording does not slow it down. With the CPU throttled six times to imitate a weak laptop,
+floor for all recordings (Table~\ref{tab:replay}): a step reads one snapshot and lays out one scene, so the length of a
+recording does not slow it down. The 10,000-step list recording opened in 0.72\,s, with one long task while it was
+read and checked. With the CPU throttled six times to imitate a weak laptop,
 the 3.4\,MB linked-list recording stepped in 67\,ms (median) and 132\,ms (95th percentile), slower but usable. The
 arrow-geometry check passed for all 43 programs in all three browsers.
 
@@ -396,6 +408,8 @@ Python loop & 1,985 & 143 & 33.3 / 33.5 & 11 \\ \hline
 Python linked list & 1,509 & 227 & 33.3 / 34.5 & 31 \\ \hline
 C++ loop & 805 & 116 & 33.3 / 33.5 & 10 \\ \hline
 Linked list, CPU 6$\times$ & 1,509 & 1,422 & 67.4 / 131.6 & 34 \\ \hline
+Python loop & 10,000 & 182 & 33.3 / 33.6 & 25 \\ \hline
+List walk (compact) & 10,000 & 721 & 33.4 / 38.8 & 146 \\ \hline
 \end{tabular}
 \end{table}
 
@@ -405,19 +419,18 @@ consistent across compilers, incomplete captures are always labelled, and long r
 size remains the main cost: it grows with the visible heap at every step, and the compact encoding reduces it only when
 state is shared between steps. The evaluation has clear limits. It ran on one machine; it covers programs chosen to grow
 along one dimension; and it does not measure learning. In the engagement taxonomy \cite{naps2003}, controlling the
-stepping, breakpoints and watches remain forms of viewing, so higher engagement requires tasks such as predicting the
-next state.
+stepping, breakpoints and watches remain forms of viewing, while the prediction mode reaches the responding level; the
+changing and constructing levels would need tasks such as editing the state or drawing the next diagram.
 
 \subsection{Future Work}
-Future work includes a study with learners in an introductory course, prediction questions to reach higher engagement
-levels, recording Python with the lower-overhead \texttt{sys.monitoring} interface \cite{python312}, compact encoding for
-C++ traces, and sending only the parts of a snapshot that changed so that long recordings load faster on slow
-connections.
+Future work includes a study with learners in an introductory course, tasks at the changing and constructing
+engagement levels, a faster C++ recorder so that C++ runs can also reach 10,000 steps, and reducing the viewer's memory for long
+heap-heavy recordings, which reached 146\,MB at 10,000 steps.
 
 \section{Conclusion}
 This paper presented Code Visualizer, a tool that records Python and C++ executions into one trace format and replays
 them backward and forward as diagrams of frames, heap objects and pointers, with memory-error findings for C++. A compact
-encoding reduces heap-heavy traces 3.9$\times$ without dropping steps, and a namespace sandbox makes it possible to run
+encoding reduces heap-heavy traces 3.9 to 6.3$\times$ without dropping steps and raises the Python step limit to 10,000, and a namespace sandbox makes it possible to run
 untrusted code for 5 to 28\,ms per run. The evaluation showed correct recordings for all reference programs, identical
 C++ steps across four compiler versions for all bundled examples, labelled partial recordings for every limit, C++ runs
 of about 0.4\,s when repeated and 1\,s for new contest-style programs, and replay at the browser's frame rate. These

@@ -12,7 +12,8 @@ export interface ExampleProgram { id: string; title: string; source: string; std
 export interface RunInfo { bytes: number; serverMs: number | null; roundTripMs: number }
 type Cpp = { available: boolean; gpp: boolean; gdb: boolean; unsupported_platform?: boolean } | null;
 type Backend = { state: 'checking' } | { state: 'online'; python: string; cpp: Cpp } | { state: 'offline' };
-const EVENT_CHOICES = [500, 1000, 2000], TIMEOUT_CHOICES = [2, 5, 10]; // C++ needs about 0.5 s of compile and start-up time on top of the program itself
+// Python records about 10,000 steps in 0.3 to 2.5 s and sends them compact; C++ steps under gdb cost about 1 ms each, so 2,000 is its most.
+const EVENT_CHOICES = { python: [500, 1000, 2000, 5000, 10000], cpp: [500, 1000, 2000] }, TIMEOUT_CHOICES = [2, 5, 10]; // C++ needs about 0.5 s of compile and start-up time on top of the program itself
 
 // "capture;dur=267.9, encode;dur=54.8" -> 267.9 + 54.8
 function serverTime(header: string | null): number | null {
@@ -31,7 +32,8 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
   const [events, setEvents] = useState(500), [timeoutChoice, setTimeoutSeconds] = useState<number | null>(null);
   // Unless the reader picks a limit: Python 2 s; C++ is slower to record (about 2-3 ms a step under gdb), so 5 s for 500
   // steps and 10 s for more, so a long run stops at its step limit rather than its time limit (backend cpp_default_timeout).
-  const timeout = timeoutChoice ?? (language === 'cpp' ? (events <= 500 ? 5 : 10) : 2);
+  const eventChoices = EVENT_CHOICES[language], limit = Math.min(events, eventChoices[eventChoices.length - 1]);   // C++ caps a Python-only choice
+  const timeout = timeoutChoice ?? (language === 'cpp' ? (limit <= 500 ? 5 : 10) : (limit <= 2000 ? 2 : 5));
   const [running, setRunning] = useState(false), [message, setMessage] = useState(''), [info, setInfo] = useState<RunInfo | null>(null);
   const [startLine, setStartLine] = useState('');   // empty: record from the beginning
   const controller = useRef<AbortController | null>(null), runId = useRef(0);
@@ -65,7 +67,7 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     try {
       const response = await fetch('/api/trace', {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: abort.signal,
-        body: JSON.stringify({ source, stdin, language, timeout, max_events: events, ...(language === 'python' ? { pooled: true } : {}),
+        body: JSON.stringify({ source, stdin, language, timeout, max_events: limit, pooled: true,
           ...(from !== null ? { start_line: from } : {}) })
       });
       const text = await response.text();
@@ -97,8 +99,8 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
       <label className="example-label">Example program<select aria-label="Example program" value="" disabled={!shown.length}
         onChange={(e) => { const x = shown.find((p) => p.id === e.target.value); if (x) { onSource(x.source); onStdin(x.stdin); setMessage(''); } }}>
         <option value="">{shown.length ? 'Choose example...' : 'Needs backend'}</option>{shown.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
-      <label className="example-label">Event limit<select aria-label="Event limit" value={events} onChange={(e) => setEvents(Number(e.target.value))}>
-        {EVENT_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+      <label className="example-label">Event limit<select aria-label="Event limit" value={limit} onChange={(e) => setEvents(Number(e.target.value))}>
+        {eventChoices.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
       <label className="example-label">Time limit<select aria-label="Time limit" value={timeout} onChange={(e) => setTimeoutSeconds(Number(e.target.value))}>
         {TIMEOUT_CHOICES.map((n) => <option key={n} value={n}>{n} s</option>)}</select></label>
       <label className="example-label start-line">Start at line<input aria-label="Start at line" data-testid="start-line" type="number" min={1}

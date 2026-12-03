@@ -15,6 +15,7 @@ try:
 except ImportError as exc:  # M1 users who never installed backend/requirements.txt
     raise unittest.SkipTest(f"backend dependencies not installed ({exc}); see backend/requirements.txt")
 from trace_capture import capture
+from cpp_trace import NATIVE_WINDOWS, find_tools
 
 ROOT = Path(__file__).resolve().parents[2]
 # The Host header must be local, or the guard refuses the request (that is tested below).
@@ -185,7 +186,8 @@ class RequestValidation(unittest.TestCase):
         self.assertEqual(r.json()["error"]["code"], "invalid_request")
 
     def test_limits_out_of_range(self):
-        for body in ({"source": "x=1", "max_events": 0}, {"source": "x=1", "max_events": 2001},
+        for body in ({"source": "x=1", "max_events": 0}, {"source": "x=1", "max_events": 10001},
+                     {"source": "int main() { return 0; }", "language": "cpp", "max_events": 2001},
                      {"source": "x=1", "timeout": 0}, {"source": "x=1", "timeout": 11}):
             self.assertEqual(post(body).status_code, 422, body)
 
@@ -293,3 +295,25 @@ class Concurrency(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompactAnswers(unittest.TestCase):
+    """pooled=True: the compact form whenever it is smaller, for Python and C++; the plain form otherwise."""
+    def test_python_heap_heavy_run_is_compact_and_a_plain_loop_is_plain(self):
+        heavy = post({"source": "a = []\nfor i in range(200):\n    a.append([i])\n", "max_events": 2000, "pooled": True}).json()
+        self.assertEqual(heavy["encoding"], "node-pool/3")
+        src = "t = 0\nfor i in range(300):\n    t += i\n"
+        loop = post({"source": src, "max_events": 2000, "pooled": True}).json()
+        self.assertNotIn("encoding", loop)
+        self.assertEqual(loop["events"], post({"source": src, "max_events": 2000}).json()["events"])
+
+    @unittest.skipUnless(all(find_tools()) and not NATIVE_WINDOWS, "needs g++ and gdb")
+    def test_cpp_run_is_compact(self):
+        src = "#include <vector>\nint main() {\n    std::vector<int> v;\n    for (int i = 0; i < 30; i++) {\n        v.push_back(i);\n    }\n    return 0;\n}\n"
+        r = post({"source": src, "language": "cpp", "pooled": True}).json()
+        self.assertEqual((r["status"], r["encoding"]), ("ok", "node-pool/3"))
+        self.assertIsInstance(r["events"][-1]["stdout"], int)
+
+    def test_python_records_up_to_10000_steps(self):
+        r = post({"source": "t = 0\nfor i in range(6000):\n    t += i\n", "max_events": 10000, "pooled": True}).json()
+        self.assertEqual((r["status"], len(r["events"]), r["limit_hit"]["kind"]), ("trace_limit", 10000, "events"))

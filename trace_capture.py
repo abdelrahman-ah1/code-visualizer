@@ -73,7 +73,7 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
         raise ValueError("Source exceeds 64 KiB")
     if len(stdin.encode("utf-8")) > 8192:
         raise ValueError("Input exceeds 8 KiB")
-    if not 0.05 <= timeout <= 10 or not 1 <= max_events <= 2000 or not 1 <= max_output <= 65536:
+    if not 0.05 <= timeout <= 10 or not 1 <= max_events <= 10000 or not 1 <= max_output <= 65536:
         raise ValueError("Limits out of range")
     if start_line is not None and not 1 <= start_line <= 100000:
         raise ValueError("Start line out of range")

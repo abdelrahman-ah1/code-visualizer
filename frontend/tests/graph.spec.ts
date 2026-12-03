@@ -113,7 +113,10 @@ int main() {
   await page.getByRole('button', { name: 'Run and record' }).click();
   await expect(page.getByText(/Step 1 of \d+/)).toBeVisible({ timeout: 25000 });
   const trace = await (await raw).json();
-  const last = trace.events.at(-1), obj = Object.values(last.heap)[0] as { fields: Record<string, { value: unknown; truncated?: boolean }> };
+  // The answer may be compact (node-pool/3): a heap entry is then a pool index, and a pool entry may be a change to an earlier one.
+  const node = (i: number): any => { const e = trace.node_pool[i]; return e && 'delta_of' in e ? { ...node(e.delta_of), ...(e.set ?? {}) } : e; };
+  const first = Object.values(trace.events.at(-1).heap)[0];
+  const obj = (typeof first === 'number' ? node(first) : first) as { fields: Record<string, { value: unknown; truncated?: boolean }> };
   console.log('CAPTURED', JSON.stringify(obj.fields));
   await page.getByRole('button', { name: 'Last', exact: true }).click();
   await page.waitForTimeout(600);
