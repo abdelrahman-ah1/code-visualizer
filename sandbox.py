@@ -6,6 +6,8 @@ gcov, the Python worker). Built on bubblewrap (bwrap), a small setuid-free tool 
 - a read-only view of the system folders the tools need (/usr, the Python install), and nothing else of the disk: no home
   folders, no repository, no token file, no /etc beyond the few files the dynamic linker and compilers read
 - write access only to the folders of this one run (passed by the caller), plus an empty private /tmp
+- no new namespaces of its own (bwrap 0.8 or later): without this a program could make a user namespace, and with it
+  a network namespace it administers, which opens kernel code (netfilter and more) that has had exploitable bugs
 
 CODEVIZ_SANDBOX picks the mode:
   auto (default)  use bwrap when it is installed and works here, else run unsandboxed (local use)
@@ -61,12 +63,25 @@ def _system_args():
     return args
 
 
+@functools.lru_cache(maxsize=4)
+def blocks_namespaces(bwrap):
+    """Can this bwrap stop the sandboxed program from making user namespaces of its own (--disable-userns, bwrap 0.8,
+    2023)? Older versions still sandbox every run, without this one guard."""
+    try:
+        out = subprocess.run([bwrap, "--help"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "--disable-userns" in out.stdout + out.stderr
+
+
 def command(cmd, writable=(), readable=(), cwd=None):
     """`cmd` wrapped in bwrap. writable: folders this run may change (mounted at the same path, so paths in files and
     environment variables stay valid). readable: extra files or folders it may only read (the worker scripts)."""
     bwrap = bwrap_path()
     args = [bwrap, "--die-with-parent", "--new-session", "--unshare-all", "--cap-drop", "ALL",
             "--hostname", "codeviz", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *_system_args()]
+    if blocks_namespaces(bwrap):
+        args[2:2] = ["--unshare-user", "--disable-userns"]      # the second needs the first, even with --unshare-all
     tool = os.path.realpath(str(cmd[0])) if os.path.isabs(str(cmd[0])) else None
     if tool and not any(tool.startswith(d + "/") for d in SYSTEM_DIRS):
         args += ["--ro-bind", tool, tool]          # a tool installed elsewhere (CODEVIZ_GDB, CODEVIZ_GPP...)
@@ -104,7 +119,9 @@ def refused():
 
 
 def status():
-    return {"mode": mode(), "active": active(), "tool": "bubblewrap" if bwrap_path() else None}
+    bwrap = bwrap_path()
+    return {"mode": mode(), "active": active(), "tool": "bubblewrap" if bwrap else None,
+            "nested_namespaces": "blocked" if active() and blocks_namespaces(bwrap) else "allowed"}
 
 
 def wrap(cmd, writable=(), readable=(), cwd=None):
