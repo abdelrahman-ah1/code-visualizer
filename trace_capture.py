@@ -79,13 +79,20 @@ class WarmPool:
     one run and ends, so runs share nothing; a replacement starts in the background as soon as one is taken.
 
     Off unless keep_warm() is called (the backend does in public mode). A worker started under other settings (the
-    sandbox mode, the environment) is thrown away instead of used."""
+    sandbox mode, the environment) is thrown away instead of used.
+
+    One long-lived thread per pool starts the workers. It must outlive them: the sandbox ends a worker when the thread
+    that started it ends (bwrap --die-with-parent follows the starting thread, not the whole process), so a worker
+    started by a short-lived thread could be killed in the middle of a run."""
     def __init__(self, script, prefix):
         self.script, self.prefix = script, prefix
         self.size = 0
         self.lock = threading.Lock()
+        self.wake = threading.Condition(self.lock)
         self.ready = []          # (signature, process, folder, log file)
         self.starting = 0
+        self.failed = False      # the last start failed: wait for the next take() or resize() before trying again
+        self.keeper = None
 
     @staticmethod
     def signature():
@@ -109,13 +116,19 @@ class WarmPool:
         return found
 
     def fill_later(self):
-        threading.Thread(target=self.fill, name="codeviz-warm-workers", daemon=True).start()
+        """Have the keeper thread top the pool up (it is started here the first time)."""
+        with self.lock:
+            self.failed = False
+            if self.keeper is None or not self.keeper.is_alive():
+                self.keeper = threading.Thread(target=self.keep, name="codeviz-warm-workers", daemon=True)
+                self.keeper.start()
+            self.wake.notify()
 
-    def fill(self):
+    def keep(self):
         while True:
             with self.lock:
-                if len(self.ready) + self.starting >= self.size:
-                    return
+                while self.failed or len(self.ready) + self.starting >= self.size:
+                    self.wake.wait()
                 self.starting += 1
             entry, extra = None, None
             try:
@@ -125,14 +138,14 @@ class WarmPool:
             finally:
                 with self.lock:
                     self.starting -= 1
-                    if entry is not None and len(self.ready) < self.size:
+                    if entry is None:
+                        self.failed = True
+                    elif len(self.ready) < self.size:
                         self.ready.append(entry)
                     else:
                         extra = entry               # stopped or made smaller meanwhile
             if extra is not None:
                 self.discard(extra)
-            if entry is None or extra is not None:
-                return
 
     def start(self):
         root = Path(tempfile.mkdtemp(prefix=self.prefix))

@@ -1,5 +1,6 @@
 """Warm workers (trace_capture.WarmPool): Python workers started ahead of time give the same answers as new ones, take
 their input only from the request, are replaced after each run, and are never used when started under other settings."""
+import concurrent.futures
 import os
 from pathlib import Path
 import sys
@@ -60,6 +61,21 @@ class Warm(unittest.TestCase):
         self.assertTrue(wait_ready(2))
         now = {entry[1].pid for entry in pool().ready}
         self.assertEqual(len(first & now), 1)              # one was used up; a new one took its place
+
+    def test_waiting_workers_stay_alive(self):
+        # The sandbox ends a worker when the thread that started it ends, so the pool starts them from a thread that
+        # lives on. Started from short-lived threads, some died while waiting, or in the middle of a run.
+        keep_warm(2)
+        self.assertTrue(wait_ready(2))
+        time.sleep(0.5)
+        self.assertEqual([entry[1].poll() for entry in pool().ready], [None, None])
+
+    def test_many_runs_at_once_all_finish(self):
+        keep_warm(2)
+        self.assertTrue(wait_ready(2))
+        with concurrent.futures.ThreadPoolExecutor(8) as runs:
+            statuses = list(runs.map(lambda i: capture(f"x = {i}\n", "", 5, 50)["status"], range(48)))
+        self.assertEqual(statuses, ["ok"] * 48)
 
     def test_the_program_cannot_read_the_pipe(self):
         # Its input is the request's stdin; the pipe the "go" came through is replaced by /dev/null, as in a cold start.
