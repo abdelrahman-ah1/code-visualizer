@@ -41,7 +41,7 @@ for (const s of scenarios) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const loadMs = Date.now() - t0;
   const r = await page.evaluate(async () => {
-    const button = (name) => [...document.querySelectorAll('button')].find((x) => x.textContent === name);
+    const button = (name) => [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === name || x.textContent.trim() === name);   // icon buttons carry their name in aria-label
     const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const time = async (fn) => { const t = performance.now(); fn(); await frame(); return performance.now() - t; };
     window.__long.length = 0;

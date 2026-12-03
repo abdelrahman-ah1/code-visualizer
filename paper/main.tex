@@ -1,0 +1,430 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[hyphens]{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Code Visualizer: Compact, Sandboxed Execution Recording and Replay of Python and C++ Programs for Novice Programmers}
+
+% TODO: replace with the real author names, faculty and e-mail addresses.
+\author{\IEEEauthorblockN{Author One, Author Two, Author Three, Supervisor Name}
+\IEEEauthorblockA{\textit{Faculty Of Computer Science}\\
+\textit{MSA University}, Giza, Egypt\\
+\{author.one, author.two, author.three, supervisor\}@msa.edu.eg}}
+
+\maketitle
+
+\begin{abstract}
+Program visualization tools help novices build a mental model of program execution, but most are built for short
+programs, trust their output without checking it, and cannot safely run untrusted code. This paper presents Code
+Visualizer, an open-source tool that records the execution of Python and C++ programs step by step and replays it
+forward and backward as diagrams of stack frames, heap objects and pointers. Python is recorded with
+\texttt{sys.settrace} and C++ with GDB, into one versioned trace format; C++ runs are paired with an
+AddressSanitizer run whose memory errors are shown on the source lines involved. A compact trace encoding stores each
+distinct heap node once and a changed node as a delta, shrinking heap-heavy recordings 3.9$\times$ while keeping a
+snapshot for every step. Every run executes in a namespace sandbox with no network and no access to files outside the
+run, at a measured cost of 5\,ms per Python run and 28\,ms per C++ run. Evaluation shows that recordings match states
+worked out by hand for all 11 reference programs, that C++ recordings have identical steps across g++ 11 to 14 for all
+10 bundled examples, that every one of 11 limits ends in a usable, labelled partial recording, and that replay stays at
+the browser's frame rate for recordings of up to 2,000 steps and 3.4\,MB.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Program Visualization, Computing Education, Omniscient Debugging, Execution Tracing, Python, C++, Memory Errors,
+Sandboxing.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Learning to program requires more than learning syntax. A novice must build an accurate mental model of what happens
+inside the computer as code runs: how variables change, how function calls stack up, and how references and pointers
+connect objects in memory. Gaps in this mental model are a main source of difficulty and misconception for beginners
+\cite{duboulay1986,sorva2013notional}. Because the machine's behaviour is invisible, learners cannot easily see why a
+program produced a wrong result.
+
+Program visualization tools address this by showing execution step by step, with variables and data structures drawn
+as boxes and arrows. Python Tutor \cite{guo2013} made the approach widely accessible, and reviews of the field report
+that evaluations largely support its use in introductory programming \cite{sorva2013review}. Existing tools still leave
+practical gaps. Many are research prototypes built for short examples \cite{sorva2013review}; Python Tutor lists code
+that runs for more than about 1,000 steps as unsupported \cite{pythontutor}. Recording every step produces traces that
+grow quickly \cite{chiplunkar2026}, which slows both recording and replay. Layouts that look correct in the final state
+can break in intermediate states. Finally, a tool that runs learners' code on a server must contain that code, and a
+run cut short by a limit must never be shown as a successful execution.
+
+This paper presents Code Visualizer, a tool that records Python and C++ programs and lets the user replay them forward
+and backward with breakpoints, watches and dedicated views for arrays, grids, linked lists, trees and graphs. Its
+contributions are:
+\begin{enumerate}
+\item A unified Python and C++ trace format with step-level snapshots of stack frames, heap objects and references,
+including pointers into array cells, with C++ memory-error findings mapped to source lines.
+\item A compact encoding that keeps every step but stores each distinct heap node and stack listing once and a changed
+node as a delta, decoded back to the plain format by the viewer.
+\item A sandboxed recording service, with per-visitor limits, a build cache and a precompiled standard-library header,
+so that the tool can be offered publicly.
+\item An automatic validation approach that checks recorded states, cross-compiler consistency, limit handling and the
+geometry of every drawn arrow.
+\end{enumerate}
+
+The rest of the paper is organised as follows. Section~II reviews related work. Section~III presents the design of the
+system and the evaluation method. Section~IV reports the experimental results, and Section~V concludes.
+
+\section{Background and Literature Review}
+Du Boulay identified understanding what a computer does when it runs a program as a central obstacle for beginners
+\cite{duboulay1986}, and Sorva formalised it as the \emph{notional machine} that learners must come to understand
+\cite{sorva2013notional}. Program visualization systems make this machine visible. Sorva et al. surveyed such systems
+and found them often short-lived prototypes, while evaluations largely support their use \cite{sorva2013review}.
+Well-known systems include Jeliot~3 for Java \cite{moreno2004}, UUhistle, which asks learners to simulate execution
+\cite{sorva2010}, and Python Tutor \cite{guo2013}. A meta-study found that how learners use a visualization matters more
+than what it shows \cite{hundhausen2002}, and the engagement taxonomy of Naps et al. ranks viewing below responding,
+changing and constructing \cite{naps2003}. Recent studies confirm the area is active: coordinated code, memory and
+analogy views were found more engaging than a single Python Tutor-style view in a study with 829 students
+\cite{sibia2025}, and novices were observed to switch between running code and stepping through it depending on the
+program \cite{hassan2024}. PLTutor reported learning gains from teaching program tracing \cite{nelson2017}, and
+Omnicode shows the history of run-time values in a live environment \cite{kang2017}.
+
+Stepping backward has a long history in debugging. Lewis introduced omniscient debugging, which records an execution so
+a developer can move freely through its history \cite{lewis2003}; TOD made it scale for Java \cite{pothier2009}; and rr
+shows that record and replay is practical for C and C++ \cite{ocallahan2017}. These systems face the trade-off between
+recording cost and reconstruction: Chiplunkar and Pit-Claudel estimate that at 1\,kB per executed line, two seconds of
+execution produce about 2\,GB of trace \cite{chiplunkar2026}. Educational trace-based debuggers such as JavaWiz apply
+the idea to teaching \cite{weninger2025}, and Wang and LaToza study how omniscient debuggers change debugging behaviour
+\cite{wang2025}.
+
+For C++, Valgrind \cite{nethercote2007} and AddressSanitizer \cite{serebryany2012} detect memory errors but are built
+for professionals. See++ draws C++ stack and heap with a Valgrind-based tracer \cite{seepp}, CVisualizer embeds guided
+C/C++ traces in an interactive textbook \cite{liu2026}, and DDD draws data structures of a live GDB session
+\cite{zeller1996}. Keeping a changing diagram readable relates to the mental-map principle of graph drawing: objects
+that do not change should not move \cite{misue1995}.
+
+Table~\ref{tab:compare} compares Code Visualizer with Python Tutor, based on its documentation \cite{pythontutor}, and
+with conventional debuggers. The gap this work targets is an educational tool for Python and C++ that handles longer
+programs through compact traces, keeps its diagrams correct at every step, reports incomplete captures honestly, and
+can run untrusted code.
+
+\begin{table}[t]
+\caption{Comparison with Existing Tools}
+\label{tab:compare}
+\centering
+\footnotesize
+\begin{tabular}{|p{2.15cm}|p{1.75cm}|p{1.45cm}|p{1.75cm}|}
+\hline
+\textbf{Feature} & \textbf{Python Tutor} & \textbf{GDB / pdb} & \textbf{Code Visualizer} \\ \hline
+Python and C++ & Yes & Separate tools & Yes \\ \hline
+Backward stepping & Yes & Limited & Yes (saved snapshots) \\ \hline
+Breakpoints and watches in replay & Partial & Live only & Yes \\ \hline
+Long runs & No ($>$1,000 steps unsupported) & Yes & Up to 2,000 steps per run \\ \hline
+C++ memory findings & Partial (Valgrind) & Other tools & Yes (ASan, UBSan, LSan) \\ \hline
+Untrusted code & Server-side & No & Namespace sandbox \\ \hline
+Designed for learners & Yes & No & Yes \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Methodology \& System Design}
+
+\subsection{Architecture}
+Fig.~\ref{fig:arch} shows the path of one run. The front end is a React and TypeScript application holding the editor,
+the run controls and the replay views. It posts the program to a FastAPI backend, which starts the matching recorder
+inside a sandbox and returns the trace. Both recorders write the same trace format, so everything after recording is
+shared. The backend runs in one of two modes: a \emph{local} mode bound to 127.0.0.1 that requires a per-session token
+(so that web pages the user visits cannot send code to it), and a \emph{public} mode for a shared server, which refuses
+to start unless the sandbox works.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=3pt, align=center, minimum height=0.95cm, inner sep=4pt, fill=#1},
+  box/.default=white,
+  arr/.style={-{Latex[length=2mm]}, thick},
+  group/.style={draw, rounded corners=6pt, dashed, inner sep=6pt}]
+\node[box=blue!8] (editor) {Editor\\Run / Cancel};
+\node[box=orange!12, right=0.7cm of editor] (api) {FastAPI backend\\limits, queue,\\per-visitor caps};
+\node[box=gray!10, right=0.9cm of api, yshift=0.75cm] (py) {Python recorder\\\texttt{sys.settrace}};
+\node[box=gray!10, right=0.9cm of api, yshift=-0.75cm] (cpp) {C++ recorder\\g++ $\rightarrow$ GDB};
+\node[box=red!8, below=0.35cm of cpp] (asan) {Memory check\\ASan, UBSan, LSan};
+\node[box=green!10, right=0.9cm of py, yshift=-0.75cm] (trace) {Trace\\\texttt{codeviz.trace/1.0}\\compact: node pool,\\deltas};
+\node[box=blue!8, right=0.7cm of trace] (replay) {Replay views\\stack, heap, structures,\\call tree, findings};
+\begin{scope}[on background layer]
+\node[group, fit=(py)(cpp)(asan), label={[font=\footnotesize\itshape]above:bubblewrap sandbox per run}] (sb) {};
+\end{scope}
+\draw[arr] (editor) -- (api);
+\draw[arr] (api.east) -- ++(0.35,0) |- (py.west);
+\draw[arr] (api.east) -- ++(0.35,0) |- (cpp.west);
+\draw[arr] (api.east) -- ++(0.35,0) |- (asan.west);
+\draw[arr] (py.east) -- ++(0.35,0) |- (trace.west);
+\draw[arr] (cpp.east) -- ++(0.35,0) |- (trace.west);
+\draw[arr] (asan.east) -- ++(0.35,0) |- (trace.west);
+\draw[arr] (trace) -- (replay);
+\end{tikzpicture}
+\caption{Architecture of Code Visualizer: one run from the editor to the replay views}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Trace Model}
+A trace is a JSON document with the schema version \texttt{codeviz.trace/1.0}, the source, the limits used and a list of
+events. Each event has a step number, a kind (call, line, return or exception), the source line, the stack frames, the
+heap and the output so far. A line event is taken before its line runs, so the effect of a line appears in the next
+event. Values are scalars, references, opaque values or truncated values. A reference holds a run-local identifier that
+persists across steps, so a mutated list keeps its identifier and two aliases share one. A C++ pointer into an array
+records the array and the cell, so the arrow ends on that cell. A new meaning for an existing field requires a new major
+version, while optional fields can be added without one, so older recordings still open.
+
+\subsection{Python Recorder}
+The Python recorder runs the program on CPython~3.12 under \texttt{sys.settrace} \cite{python312}, keeping only frames
+from the user's file. On every event it reads the active frames and walks the objects reachable from them; lists,
+tuples, sets, dictionaries, deques and ordinary objects become heap nodes. Identifiers are assigned in first-seen order,
+and observed objects are kept alive for the run so that a freed address is never reused for a different object. Each
+snapshot is written to disk as soon as it is taken, so the steps recorded before a kill survive. The recorder also
+rewrites the program's syntax tree to note which list cells, dictionary keys and object fields each line read or wrote.
+
+\subsection{C++ Recorder and Memory Checking}
+A text scan first rejects programs that use threads, process creation or sockets. The program is compiled with g++
+(\texttt{-g -O0 -fno-inline -std=c++17}) and GDB \cite{gdb} runs a Python script that steps it one source line at a
+time, writing snapshots in the same format. Breakpoints on \texttt{operator new}, \texttt{operator delete},
+\texttt{malloc} and \texttt{free} give each heap block a start, size and stable serial number; freed blocks are marked,
+and blocks still allocated but unreachable are marked as orphaned, which makes leaks visible. Standard containers,
+\texttt{std::array}, \texttt{pair}, \texttt{tuple}, \texttt{optional}, \texttt{variant} and smart pointers are read
+through dedicated readers. Because GDB can hide statement starts that g++~13 tags with discriminators, the recorder also
+reads the compiled program's own line table, so that a recording has the same steps whichever compiler built it.
+
+In parallel, the program is compiled again with AddressSanitizer, UndefinedBehaviorSanitizer and LeakSanitizer
+\cite{serebryany2012} and run natively with the same input. Its findings (use-after-free, double free, overflows,
+signed overflow and leaks) are attached to the trace with the source lines involved.
+
+\subsection{Compact Trace Encoding}
+A plain trace repeats unchanged state at every step. Instead of storing sparse checkpoints and rebuilding the steps in
+between, as record-and-replay systems do \cite{lewis2003,pothier2009}, Code Visualizer keeps every step and removes the
+repetition. In the \texttt{node-pool/2} encoding each distinct heap node is stored once in a pool, compared by its full
+canonical text, and each event's heap maps identifiers to pool positions; distinct frame lists are pooled the same way,
+and program output is stored once with a per-step length. \texttt{node-pool/3} additionally stores a new version of an
+object as a reference to its previous version plus the fields that changed and the items appended. The viewer expands
+a compact trace back to the plain format with strict checks (no forward references, at most 10,000 events and 20\,MiB
+expanded), so the replay code is shared.
+
+\subsection{Replay and Layout Stability}
+Replay works only on saved snapshots and never re-runs the program, so moving to any step is a lookup. Breakpoints and
+watches work in both directions. Structure views detect arrays, grids, linked lists, trees and graphs: trees use a
+tidy-tree layout and graphs a layered layout with crossing reduction. Following the mental-map principle
+\cite{misue1995}, each object keeps its position from the previous step unless it would move more than half a slot or
+overlap a neighbour. Fig.~\ref{fig:ui} shows the replay screen during a linked-list reversal.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{replay.png}
+\caption{Replay of an in-place linked-list reversal at step 37 of 52: the source with the line that runs next (left) and
+the stack frames with their references into the heap (right)}
+\label{fig:ui}
+\end{figure*}
+
+\subsection{Sandboxing and Deployment}
+Every process a run starts, including the compiler, GDB, the sanitizer run and the Python worker, is wrapped with
+bubblewrap \cite{bubblewrap}. Each run gets an empty network namespace, its own process namespace and session, no
+capabilities, read-only system folders and write access only to its own folders. Home folders, the repository and the
+session token are not visible. CPU time, memory and file size remain capped by resource limits, and a cancelled request
+kills the run's whole process group. In public mode each visitor may have two runs at once and 60 per minute; when all
+slots are busy, a run waits up to 20\,s in a queue. A container image packages the built front end, the backend and the
+tool chain. To reduce C++ latency, identical builds are reused from a cache keyed by the compiler, flags and source, and
+\texttt{<bits/stdc++.h>} is precompiled once per compiler and build kind and used only by programs that include it.
+
+\subsection{Evaluation Method}
+The evaluation measures correctness and cost, not learning gains. Correctness is checked at four levels: (1) the 11
+Python reference programs are compared with expected states worked out by hand, never copied from tracer output;
+(2) C++ step sequences are compared across g++ 11, 12, 13 and 14; (3) every limit is triggered deliberately and its
+outcome checked; and (4) a browser test drives the real interface over 43 Python and C++ programs, and at up to 40
+sampled steps per program checks that every drawn arrow starts on its own source box and ends within 6 pixels of its
+target. Cost is measured as recording time, trace size, compact-encoding savings, C++ build latency, sandbox overhead and
+replay responsiveness. All measurements ran on one machine: Linux~6.18 (x86-64), 4 CPUs, Python~3.12.3, g++~13.3,
+GDB~15.1 and headless Chromium. The full suite comprises 245 backend tests, 447 unit tests and 217 browser tests, the
+latter run in Chromium, Firefox and WebKit.
+
+\section{Experimental Results \& Discussion}
+
+\subsection{Correctness}
+All 11 Python reference programs matched their hand-worked states, covering scalars, loops, recursion, aliasing,
+shallow copies, cycles, output, exceptions and timeouts, and all 29 Python tracer tests passed. For C++, all 10 bundled
+examples produced identical steps with g++ 11.5, 12.4, 13.3 and 14.2 (Table~\ref{tab:compilers}). Over the larger set of
+36 C++ test programs, results were identical with g++ 11 and 13; with g++ 12 one program differs because that compiler
+attributes part of a statement to the closing line of the function, and one program's outcome varies between runs of
+the same compiler because 400 allocations on one line approach the one-step time budget. The sandbox tests confirmed
+that a Python or C++ program cannot open a network connection, read or write files outside its run or see other
+processes, and that the compiler cannot \texttt{\#include} a file outside the run.
+
+\begin{table}[t]
+\caption{C++ Step Consistency Across Compilers}
+\label{tab:compilers}
+\centering
+\footnotesize
+\begin{tabular}{|c|c|c|c|}
+\hline
+\textbf{Compiler} & \textbf{Version} & \textbf{Bundled examples} & \textbf{Test programs} \\ \hline
+g++-11 & 11.5.0 & 10 / 10 & 36 / 36 \\ \hline
+g++-12 & 12.4.0 & 10 / 10 & 35 / 36 \\ \hline
+g++-13 & 13.3.0 & 10 / 10 & 36 / 36 \\ \hline
+g++-14 & 14.2.0 & 10 / 10 & 35 / 36$^{*}$ \\ \hline
+\multicolumn{4}{|l|}{$^{*}$timing-dependent program, also varies with g++ 13} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Limits and Failure Reporting}
+Table~\ref{tab:limits} shows that each of the 11 limits tried ends the run with a status and a field naming the limit,
+and that the steps recorded before it are kept, so a partial run still replays and is never shown as complete. Memory
+exhaustion is reported as an error with the memory limit, because the allowance is shared by the program and the
+recorder. The number of steps kept before a time limit depends on the machine.
+
+\begin{table}[t]
+\caption{Outcome When Each Limit Is Reached}
+\label{tab:limits}
+\centering
+\footnotesize
+\begin{tabular}{|c|l|c|c|}
+\hline
+\textbf{Language} & \textbf{Limit} & \textbf{Status} & \textbf{Steps kept} \\ \hline
+\multirow{6}{*}{Python} & Events (10) & trace\_limit & 10 \\ \cline{2-4}
+ & Objects (300) & trace\_limit & 303 \\ \cline{2-4}
+ & Stack depth (32) & trace\_limit & 65 \\ \cline{2-4}
+ & Output (100 chars) & output\_limit & 7 \\ \cline{2-4}
+ & Wall time (0.4\,s) & timeout & 2 \\ \cline{2-4}
+ & Memory (256\,MiB) & error & 4 \\ \hline
+\multirow{5}{*}{C++} & Events (10) & trace\_limit & 10 \\ \cline{2-4}
+ & Stack depth (32) & trace\_limit & 32 \\ \cline{2-4}
+ & Output (8,192 chars) & output\_limit & 490 \\ \cline{2-4}
+ & One line forever (1.5\,s) & timeout & 2 \\ \cline{2-4}
+ & Wall time (1\,s) & timeout & 792 \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Recording Cost}
+Table~\ref{tab:cost} reports recording time and trace size as programs grow. Python has a fixed cost of about 50\,ms
+for a fresh, sandboxed interpreter, after which a step costs tens of microseconds when the visible state is small and
+more when it holds a growing linked list, because each step encodes everything visible. The visible heap, not the number
+of steps, therefore sets both time and size: 1,509 steps of the linked list take 3.4\,MB. C++ pays about 0.4\,s before
+the first step (two compilations in parallel and starting GDB) and then about 1\,ms per step, since GDB stops the
+program at every line.
+
+\begin{table}[t]
+\caption{Recording Cost as Programs Grow}
+\label{tab:cost}
+\centering
+\footnotesize
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Program} & \textbf{n} & \textbf{Events} & \textbf{Time (ms)} & \textbf{Size (KiB)} \\ \hline
+\multirow{4}{*}{Python loop} & 50 & 105 & 50 & 25 \\ \cline{2-5}
+ & 250 & 505 & 56 & 123 \\ \cline{2-5}
+ & 500 & 1,005 & 69 & 246 \\ \cline{2-5}
+ & 990 & 1,985 & 80 & 488 \\ \hline
+\multirow{3}{*}{\shortstack[l]{Python linked\\list (heap grows)}} & 25 & 159 & 78 & 251 \\ \cline{2-5}
+ & 100 & 609 & 119 & 1,294 \\ \cline{2-5}
+ & 250 & 1,509 & 234 & 3,428 \\ \hline
+\multirow{3}{*}{\shortstack[l]{C++ loop (compile,\\trace, memory check)}} & 20 & 45 & 413 & 13 \\ \cline{2-5}
+ & 100 & 205 & 543 & 56 \\ \cline{2-5}
+ & 400 & 805 & 1,073 & 222 \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Compact Encoding}
+Table~\ref{tab:compact} compares the plain and compact encodings. For heap-heavy recordings the compact form is
+3.9$\times$ smaller, and still about 25\% smaller after gzip, because each list node is stored once instead of at every
+step. For a loop whose visible state is a few integers there is nothing to share, and the compact form is the same size
+before compression and larger after it. This suggests choosing the encoding per recording, which the offline export
+already does by keeping whichever form is smaller.
+
+\begin{table}[t]
+\caption{Plain Versus Compact Trace Size (Python)}
+\label{tab:compact}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|c|}
+\hline
+\multirow{2}{*}{\textbf{Program}} & \multirow{2}{*}{\textbf{Events}} & \multicolumn{2}{c|}{\textbf{JSON (KiB)}} & \multicolumn{2}{c|}{\textbf{gzip (KiB)}} \\ \cline{3-6}
+ & & Plain & Compact & Plain & Compact \\ \hline
+Loop, n = 990 & 1,985 & 488 & 493 & 16.4 & 24.3 \\ \hline
+Linked list, n = 100 & 609 & 1,294 & 332 & 18.4 & 14.4 \\ \hline
+Linked list, n = 250 & 1,509 & 3,428 & 871 & 45.7 & 34.4 \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{C++ Latency and Sandbox Overhead}
+Table~\ref{tab:latency} reports the median latency of a whole C++ run. Without any cache, a program that includes
+\texttt{<bits/stdc++.h>}, as contest-style code usually does, took 2.84\,s because the whole standard library is
+compiled twice. With the precompiled header, a new such program took 1.02\,s, and repeating any program took about
+0.38\,s because both builds are reused. The sandbox added 5\,ms to a Python run (44 to 49\,ms) and 28\,ms to a repeated
+C++ run (393 to 421\,ms), about 7\%, which makes isolation affordable for every run.
+
+\begin{table}[t]
+\caption{Median C++ Run Latency (ms)}
+\label{tab:latency}
+\centering
+\footnotesize
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Program} & \textbf{No cache} & \textbf{New program} & \textbf{Repeat run} \\ \hline
+Small (\texttt{<vector>}) & 680 & 657 & 381 \\ \hline
+\texttt{<bits/stdc++.h>} & 2,840 & 1,015 & 382 \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Replay Responsiveness and Layout Checks}
+Replay was measured in a production build by timing each step until two animation frames later, so 33.3\,ms is the
+floor of the method at 60\,Hz. On a normal CPU, stepping, jumping to the first or last step and seeking stayed at that
+floor for all three recordings (Table~\ref{tab:replay}), with no long tasks: a step reads one snapshot and lays out one
+scene, so the length of a recording does not slow it down. With the CPU throttled six times to imitate a weak laptop,
+the 3.4\,MB linked-list recording stepped in 67\,ms (median) and 132\,ms (95th percentile), slower but usable. The
+arrow-geometry check passed for all 43 programs in all three browsers.
+
+\begin{table}[t]
+\caption{Replay Responsiveness in the Browser}
+\label{tab:replay}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Recording} & \textbf{Steps} & \textbf{Load} & \textbf{Step med / p95} & \textbf{Heap} \\
+ & & \textbf{(ms)} & \textbf{(ms)} & \textbf{(MB)} \\ \hline
+Python loop & 1,985 & 143 & 33.3 / 33.5 & 11 \\ \hline
+Python linked list & 1,509 & 227 & 33.3 / 34.5 & 31 \\ \hline
+C++ loop & 805 & 116 & 33.3 / 33.5 & 10 \\ \hline
+Linked list, CPU 6$\times$ & 1,509 & 1,422 & 67.4 / 131.6 & 34 \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Discussion and Limitations}
+The results support three of the objectives directly: recordings are correct against independent expectations and
+consistent across compilers, incomplete captures are always labelled, and long recordings replay at frame rate. Trace
+size remains the main cost: it grows with the visible heap at every step, and the compact encoding reduces it only when
+state is shared between steps. The evaluation has clear limits. It ran on one machine; it covers programs chosen to grow
+along one dimension; and it does not measure learning. In the engagement taxonomy \cite{naps2003}, controlling the
+stepping, breakpoints and watches remain forms of viewing, so higher engagement requires tasks such as predicting the
+next state.
+
+\subsection{Future Work}
+Future work includes a study with learners in an introductory course, prediction questions to reach higher engagement
+levels, recording Python with the lower-overhead \texttt{sys.monitoring} interface \cite{python312}, compact encoding for
+C++ traces, and sending only the parts of a snapshot that changed so that long recordings load faster on slow
+connections.
+
+\section{Conclusion}
+This paper presented Code Visualizer, a tool that records Python and C++ executions into one trace format and replays
+them backward and forward as diagrams of frames, heap objects and pointers, with memory-error findings for C++. A compact
+encoding reduces heap-heavy traces 3.9$\times$ without dropping steps, and a namespace sandbox makes it possible to run
+untrusted code for 5 to 28\,ms per run. The evaluation showed correct recordings for all reference programs, identical
+C++ steps across four compiler versions for all bundled examples, labelled partial recordings for every limit, C++ runs
+of about 0.4\,s when repeated and 1\,s for new contest-style programs, and replay at the browser's frame rate. These
+properties make the tool suitable for longer programs and for public use in programming courses, and provide a basis
+for a classroom study of its effect on learning.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
