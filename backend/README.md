@@ -67,7 +67,18 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   with `/dev/null` put in place of the pipe so the program reads only the request's input. Every worker serves one run
   and ends, so runs share nothing, and a replacement starts in the background. A worker started under other settings
   (sandbox mode, environment) is thrown away instead of used. Measured on a public server with the cache off: a 35-step
-  run went from 48 ms to 14 ms, a 1,806-step run from 202 ms to 164 ms, and a counting run from 33 ms to 8 ms.
+  run went from 48 ms to 14 ms, a 1,806-step run from 202 ms to 164 ms, and a counting run from 33 ms to 8 ms. One
+  long-lived thread per pool starts the workers: bwrap's `--die-with-parent` ends a worker when the *thread* that
+  started it ends, so workers started from short-lived threads were killed, some in the middle of a run.
+- **Lean worker start.** A warm worker saves waiting, not processor time: every run still starts an interpreter, so
+  what that costs bounds how many runs a server can take. Two costs are gone. The workers ran as scripts, so Python
+  compiled `worker.py` (700 lines) on every run, about 12 ms; the launcher now compiles each worker once per server
+  process and a two-line stub runs that compiled form (`trace_capture._compiled`), with the script's own name in
+  tracebacks and `sys.argv`. And the workers imported `json`, `ast`, `pathlib` and `collections`, which load `re`,
+  `enum`, `functools` and more, about 10 ms; they now use only modules built into the interpreter (`_json`, `_ast`,
+  `_collections`, `marshal`) and read their request as `request.marshal`. A program that imports one of those
+  modules still can, and pays for it itself. A small run fell from about 56 ms to about 25 ms of processor time, and
+  4 cores went from 77 to 140 small runs a second through the server.
 - **C++ build cache.** A C++ run compiles the program twice (the traced build and the memory-check build), and the growth
   estimate compiles once per input size. Identical builds are reused: the same source, compiler and flags give the same
   folder (a hash) under the system temporary folder, or `CODEVIZ_BUILD_CACHE`; `CODEVIZ_BUILD_CACHE=off` compiles every
@@ -93,18 +104,36 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   sanitizers need it). A program that reads memory after freeing it, or an uninitialised array, may show different
   garbage than before: that value was never defined. What remains is mostly gdb itself (about 50 ms to start, the rest
   running the program step by step).
+- **Memory check beside the traced build.** The memory-check build used to start only after the traced build had
+  finished, so a new program waited for two compiles one after the other. It now starts at once, in parallel (both
+  builds write the program's files into the shared build folder by replacing them whole, so neither compiler can read
+  a half-written file; a program that does not compile stops the check). The traced build is linked with gold when it
+  is installed (about 70 ms faster than the default linker). A new program with `<bits/stdc++.h>` went from about
+  960 ms to about 560 ms.
+- **The C++ recorder compiled once.** gdb compiled `cpp_gdb_worker.py` (1,700 lines) on every run, about 20 ms. It is
+  now compiled once per recorder version and gdb, by gdb's own Python (which may not be the server's), and kept beside
+  the builds (`gdb-worker-*.marshal`); gdb runs that, or reads the file as before if compiling failed. The recorder
+  also keeps the program's output files open instead of opening them at every step.
 - **Compact answers.** With `pooled: true` (the page always asks), a recording is sent in the compact form
   (`node-pool/2` or `/3`, `TRACE_FORMAT.md`) when that is smaller, for both languages; otherwise in the plain form. The
   Python recorder writes the compact form as it runs; a C++ recording is converted after the run (`trace_pool.py`). Over
   51 C++ test programs, 5.9 MB plain became 0.94 MB. A run whose visible state is a few numbers has nothing to share and
-  is sent plain. With it, Python runs may record up to 10,000 steps: a 10,000-step run over a 250-node list is 7 MB
+  is sent plain. Finding out means rebuilding the plain form (about 10 ms per MB of it), so for Python it is done only
+  when the answer is in doubt: a compact text under 64 kB, or a run without heap objects. A larger run with heap objects
+  shares them between steps and is sent compact (2 to 6 times smaller in every example); this took 35-50 ms off the
+  1,806-step loop. With it, Python runs may record up to 10,000 steps: a 10,000-step run over a 250-node list is 7 MB
   compact (36 MB plain) and opens in the viewer in about 0.7 s.
 - **C++ time limit.** Without a `timeout`, C++ gets 5 s up to 500 steps and 10 s above, so a long run stops at its step
-  limit, not its time limit (2,000 steps take about 4.5 s under gdb).
+  limit, not its time limit (2,000 steps take about 3.5 to 4.5 s under gdb).
 - **Cancelling.** When the browser drops a `/api/trace` or `/api/count` request (Cancel, a closed tab, a reload), the
   server notices within about 0.2 s and kills the program's process group: the compiler, gdb, the memory-check run or the
   Python worker. The run slot is free at once instead of at the time limit. (The guard is a plain ASGI middleware for
   this: Starlette's `@app.middleware` wrapper hid the disconnect from the endpoint.)
+- **Measuring.** `python -m backend.targets_bench` times each row of the launch plan's Targets table
+  (`docs/LAUNCH_PLAN.md`) against a real public-mode server it starts (sandbox on, warm workers and cache as deployed,
+  per-visitor limits raised for the bench), from the client side, with input no other run had so the repeat-run cache
+  cannot answer. With the page built and Node installed it also times "click Run to first picture" in Chromium
+  (`frontend/perf/first-picture.mjs`). `--quick` repeats less; `--json` prints one object.
 
 ## Sandbox
 
