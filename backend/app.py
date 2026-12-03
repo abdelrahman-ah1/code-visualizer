@@ -37,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from trace_capture import capture, count  # noqa: E402  (needs ROOT on sys.path first)
-from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version  # noqa: E402
+from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version, warm_precompiled_headers  # noqa: E402
 import sandbox  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
@@ -110,8 +110,15 @@ def acquire_token_file(path):
     return token, fd
 
 
+# Make the precompiled <bits/stdc++.h> (cpp_trace.precompiled_stdcxx) in the background at start, so the first visitor
+# whose program includes it does not wait about 10 s for it. On by default in public mode; CODEVIZ_WARM=1/0 overrides.
+WARM_AT_START = os.environ.get("CODEVIZ_WARM", "1" if PUBLIC else "0").strip().lower() in ("1", "true", "yes", "on")
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    if WARM_AT_START:
+        threading.Thread(target=warm_precompiled_headers, name="codeviz-warm", daemon=True).start()
     if PUBLIC:
         # Nothing to share with a local proxy: no token. But never run strangers' code outside the sandbox.
         if not sandbox.works() or sandbox.mode() == "off":

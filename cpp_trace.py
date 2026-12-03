@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 try:
     import resource   # Unix only: there is no such module on Windows
 except ImportError:
@@ -127,7 +128,24 @@ def find_tools():
 VERSION_FILE_BYTES = 1024 * 1024
 
 
+_versions = {}
+
+
 def tool_version(cmd, env=None):
+    """tool_version_uncached, remembered per tool file (path, size, modification time) and environment: asking every
+    run cost about 60 ms (two processes) of a ~340 ms C++ run."""
+    try:
+        real = os.path.realpath(shutil.which(cmd) or cmd)
+        st = os.stat(real)
+        key = (real, st.st_size, st.st_mtime_ns, tuple(sorted((env or {}).items())))
+    except OSError:
+        return tool_version_uncached(cmd, env)
+    if key not in _versions:
+        _versions[key] = tool_version_uncached(cmd, env)
+    return _versions[key]
+
+
+def tool_version_uncached(cmd, env=None):
     """First version number printed by `cmd --version`. Runs with the same guards as a real run: its own process group
     (so a timeout kills everything it started), a file-size cap and a throwaway working folder. Without them a broken
     or substituted tool could leave a child behind that writes until the disk is full."""
@@ -208,6 +226,27 @@ def child_pids(pid):
     return out
 
 
+def exit_waiter(proc):
+    """wait(seconds): sleep up to `seconds`, but return as soon as `proc` exits (Linux pidfd); wait(None) cleans up.
+    A plain 20 ms sleep noticed a finished child up to 20 ms late, once per tool in a run."""
+    try:
+        fd = os.pidfd_open(proc.pid)
+    except (AttributeError, OSError):
+        return lambda seconds: seconds is not None and time.sleep(seconds)
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+
+    def wait(seconds):
+        nonlocal fd
+        if seconds is None:
+            if fd is not None:
+                os.close(fd)
+                fd = None
+        elif fd is not None:
+            poller.poll(seconds * 1000)
+    return wait
+
+
 def leaf_pids(pid):
     """The processes at the bottom of pid's tree: under gdb, the traced program (gdb itself may sit inside the sandbox's
     own processes, so it is not always pid's direct child)."""
@@ -218,7 +257,7 @@ def leaf_pids(pid):
 
 
 def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None, cancel=None,
-                writable=(), readable=()):
+                writable=(), readable=(), file_bytes=FILE_LIMIT_BYTES):
     """Run a child in its own process group, in the sandbox (sandbox.py) when one is in use. Returns (returncode, timed_out, reason).
 
     watch: optional callable polled every 50 ms; returning a string kills the child with that reason.
@@ -227,8 +266,9 @@ def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, wa
     """
     cmd = sandbox.wrap(cmd, writable=[cwd, *writable], readable=readable, cwd=cwd)
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
-                            stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space))
+                            stderr=stderr or subprocess.DEVNULL, preexec_fn=limiter(cpu or timeout + 2, address_space, file_bytes))
     deadline, reason = time.monotonic() + timeout, None
+    exited = exit_waiter(proc)
     try:
         while proc.poll() is None:
             if time.monotonic() > deadline:
@@ -249,8 +289,9 @@ def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, wa
                     time.sleep(0.1)
                 elif reason:
                     break
-            time.sleep(0.02)
+            exited(0.02)
     finally:
+        exited(None)
         kill_group(proc)
     return proc.returncode, reason == "timeout", reason
 
@@ -419,11 +460,86 @@ def build_cache_dir():
 
 def _evict(cache, keep):
     try:
-        entries = sorted((e for e in cache.iterdir() if e.is_dir() and e.name != keep), key=lambda e: e.stat().st_mtime)
+        entries = sorted((e for e in cache.iterdir() if e.is_dir() and e.name != keep and not e.name.startswith("pch-")),
+                         key=lambda e: e.stat().st_mtime)
     except OSError:
         return
     for old in entries[:max(0, len(entries) + 1 - BUILD_CACHE_MAX)]:
         shutil.rmtree(old, ignore_errors=True)
+
+
+# Precompiled <bits/stdc++.h>. It pulls in the whole standard library, and compiling it takes about a second, every time
+# a new program includes it (programs for contests nearly always do). It is compiled once per compiler and kind of build
+# (the flags must match) into the cache folder, and used only by programs that include it themselves, so what compiles,
+# and how, does not change. If the precompiled file cannot be made or used, g++ quietly reads the header as before.
+STDCXX = re.compile(r"^\s*#\s*include\s*<\s*bits/stdc\+\+\.h\s*>", re.M)
+
+
+def _compiler_id(gpp):
+    real = os.path.realpath(gpp)
+    try:
+        st = os.stat(real)
+        return [real, st.st_size, st.st_mtime_ns]      # changes when the compiler is upgraded or replaced
+    except OSError:
+        return [real]
+
+
+PCH_FILE_BYTES = 1024 ** 3    # a precompiled <bits/stdc++.h> is about 100-250 MB (with -g and the sanitizers), over the usual 16 MB cap
+
+
+def pch_flags(kind):
+    """The flags a precompiled header must share with the builds that use it: everything but the -include of prelude.h."""
+    flags, out, skip = [*STD_FLAGS, *BUILD_FLAGS[kind]], [], False
+    for f in flags:
+        if skip:
+            skip = False
+        elif f == "-include":
+            skip = True
+        else:
+            out.append(f)
+    return out
+
+
+def precompiled_stdcxx(gpp, kind, env, cancel=None):
+    """The folder holding stdc++.h and its precompiled stdc++.h.gch for this compiler and kind, made on first use;
+    None without a cache folder or when it fails."""
+    cache = build_cache_dir()
+    if cache is None:
+        return None
+    flags = pch_flags(kind)
+    folder = cache / ("pch-" + hashlib.sha256(json.dumps([_compiler_id(gpp), flags]).encode()).hexdigest()[:24])
+    gch = folder / "stdc++.h.gch"
+    try:
+        import fcntl
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / "lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            failed = folder / "failed"
+            if gch.exists():
+                return folder
+            if failed.exists():
+                return None
+            (folder / "stdc++.h").write_text("#include <bits/stdc++.h>\n", encoding="utf-8")
+            with open(folder / "pch.log", "wb") as log:
+                code, timed_out, reason = run_limited([gpp, *flags, "-x", "c++-header", "stdc++.h", "-o", "stdc++.h.gch.tmp"], folder,
+                                                      COMPILE_TIMEOUT * 2, env, stdout=log, stderr=log, cpu=COMPILE_TIMEOUT * 2 + 5, cancel=cancel,
+                                                      file_bytes=PCH_FILE_BYTES)
+            if code == 0 and not timed_out and reason is None:
+                os.replace(folder / "stdc++.h.gch.tmp", gch)
+                return folder
+            if reason is None and not timed_out:
+                failed.write_text(str(code))           # this compiler cannot: do not try again on every run
+            return None
+    except (OSError, ImportError):
+        return None
+
+
+def warm_precompiled_headers():
+    """Make the precompiled headers ahead of the first visitor that needs them (called once at server start)."""
+    gdb, gpp = find_tools()
+    if gpp and not NATIVE_WINDOWS:
+        for kind in BUILD_FLAGS:
+            precompiled_stdcxx(gpp, kind, child_env())
 
 
 def build(gpp, source, kind, env, scratch, cancel=None):
@@ -433,15 +549,13 @@ def build(gpp, source, kind, env, scratch, cancel=None):
     "code": exit status, "timed_out": bool, "log": compiler output, "cached": bool}. Without a cache folder (or when it
     cannot be used) the build happens in `scratch`, the run's own folder, exactly as before."""
     flags = [*STD_FLAGS, *BUILD_FLAGS[kind]]
+    pch = precompiled_stdcxx(gpp, kind, env, cancel) if STDCXX.search(source) else None
+    if pch is not None:
+        flags = [*STD_FLAGS, "-include", str(pch / "stdc++.h"), *BUILD_FLAGS[kind]]   # before prelude.h: a precompiled header must come first
     cache = build_cache_dir()
     folder = scratch
     if cache is not None:
-        real = os.path.realpath(gpp)
-        try:
-            st = os.stat(real)
-            compiler = [real, st.st_size, st.st_mtime_ns]      # changes when the compiler is upgraded or replaced
-        except OSError:
-            compiler = [real]
+        compiler = _compiler_id(gpp)
         key = hashlib.sha256(json.dumps([compiler, STD_FLAGS, source, PRELUDE]).encode()).hexdigest()[:24]
         folder = cache / key
         try:
@@ -455,7 +569,7 @@ def build(gpp, source, kind, env, scratch, cancel=None):
         except ImportError:                                   # no file locks here: build privately
             folder = scratch
     if folder == scratch:
-        return _compile(gpp, source, kind, flags, folder, env, cached=False, cancel=cancel)
+        return dict(_compile(gpp, source, kind, flags, folder, env, cached=False, cancel=cancel, pch=pch), precompiled=pch is not None)
     with open(folder / (kind + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         done = folder / (kind + ".json")
@@ -464,23 +578,25 @@ def build(gpp, source, kind, env, scratch, cancel=None):
                 saved = json.loads(done.read_text(encoding="utf-8"))
                 exe = folder / (kind + ".exe")
                 return {"exe": exe if saved["code"] == 0 and exe.exists() else None, "source": folder / SOURCE_NAME, "folder": folder,
-                        "code": saved["code"], "timed_out": False, "cancelled": False, "log": read_text(folder / (kind + ".log"), 100000), "cached": True}
+                        "code": saved["code"], "timed_out": False, "cancelled": False, "log": read_text(folder / (kind + ".log"), 100000), "cached": True,
+                        "precompiled": bool(saved.get("precompiled"))}
             except (ValueError, KeyError, OSError):
                 pass
-        result = _compile(gpp, source, kind, flags, folder, env, cached=False, cancel=cancel)
+        result = dict(_compile(gpp, source, kind, flags, folder, env, cached=False, cancel=cancel, pch=pch), precompiled=pch is not None)
         if not result["timed_out"] and not result["cancelled"]:   # a timeout may be a busy machine; a cancelled build is unfinished
-            done.write_text(json.dumps({"code": result["code"]}), encoding="utf-8")
+            done.write_text(json.dumps({"code": result["code"], "precompiled": result["precompiled"]}), encoding="utf-8")
         _evict(folder.parent, folder.name)
         return result
 
 
-def _compile(gpp, source, kind, flags, folder, env, cached, cancel=None):
+def _compile(gpp, source, kind, flags, folder, env, cached, cancel=None, pch=None):
     (folder / SOURCE_NAME).write_text(source, encoding="utf-8")
     (folder / "prelude.h").write_text(PRELUDE, encoding="utf-8")
     exe, log_path = folder / (kind + ".exe"), folder / (kind + ".log")
     with open(log_path, "wb") as log:
         code, timed_out, reason = run_limited([gpp, *flags, SOURCE_NAME, "-o", exe.name], folder, COMPILE_TIMEOUT, env,
-                                              stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5, cancel=cancel)
+                                              stdout=log, stderr=log, cpu=COMPILE_TIMEOUT + 5, cancel=cancel,
+                                              readable=[pch] if pch else ())
     ok = code == 0 and exe.exists() and reason != "cancelled"
     return {"exe": exe if ok else None, "source": folder / SOURCE_NAME, "folder": folder, "code": code if ok or code else 1,
             "timed_out": timed_out, "cancelled": reason == "cancelled", "log": read_text(log_path, 100000), "cached": cached}
@@ -501,6 +617,24 @@ def statement_starts(exe, scratch, env):
     objdump = os.environ.get("CODEVIZ_OBJDUMP") or shutil.which("objdump")
     if not objdump:
         return None
+    saved = Path(str(exe) + ".starts.json")       # beside a cached build: read once per build, not once per run
+    if saved.exists() and saved.stat().st_mtime_ns >= exe.stat().st_mtime_ns:
+        try:
+            return json.loads(saved.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            pass
+    starts = _read_statement_starts(objdump, exe, scratch, env)
+    if exe.parent != scratch:
+        try:
+            tmp = saved.with_name(saved.name + ".%d.tmp" % os.getpid())
+            tmp.write_text(json.dumps(starts), encoding="utf-8")
+            os.replace(tmp, saved)
+        except OSError:
+            pass
+    return starts
+
+
+def _read_statement_starts(objdump, exe, scratch, env):
     with open(scratch / "lines.txt", "wb") as out:
         code, timed_out, _ = run_limited([objdump, "--dwarf=decodedline", str(exe)], scratch, 10.0, env, stdout=out, cpu=10,
                                      readable=[exe])
@@ -565,6 +699,7 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         code, timed_out, log_text = built["code"], built["timed_out"], built["log"]
         compile_ms = (time.perf_counter() - t0) * 1000
         result["compile_cached"] = built["cached"]
+        result["compile_precompiled"] = built.get("precompiled", False)
         (root / "request.json").write_text(json.dumps({
             "source_path": str(built["source"]), "max_events": max_events, "max_output": max_output,
             "start_line": start_line}), encoding="utf-8")
