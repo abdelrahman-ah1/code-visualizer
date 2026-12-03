@@ -135,7 +135,7 @@ Recordings may be stored with `"encoding": "node-pool/1"`, `"node-pool/2"` or `"
 - `node-pool/2`: also `frame_pool` (each distinct frame list once; an event's `frames` is an index), and `stdout_text` / `stderr_text` hold the final output once; an event's `stdout` / `stderr` is then a length into that text, counted in UTF-16 units.
 - `node-pool/3`: a pool entry may be `{"delta_of": earlierIndex, "set": {field: value}, "append": [items]}`: the earlier entry with those top-level fields replaced and items added at the end. `items` is never replaced, only appended to.
 
-The viewer bounds what a compact file may expand to by the same 20 MiB limit as a plain file (each rebuilt entry counts its full JSON size), and refuses bad indexes, forward or unknown delta bases, unknown delta fields and more than 10,000 events. The Run button asks the backend for the compact form (Python only); "Save recording" always writes the plain 1.0 shape, "Save compact" and the offline export write `node-pool/2`.
+The viewer bounds what a compact file may expand to by the same 20 MiB limit as a plain file (each rebuilt entry counts its full JSON size), and refuses bad indexes, forward or unknown delta bases, unknown delta fields and more than 10,000 events. The Run button asks the backend for the compact form, which answers with it when it is smaller (Python and C++; `trace_pool.py` writes it for C++); "Save recording" always writes the plain 1.0 shape, "Save compact" and the offline export write `node-pool/2`.
 
 ## Access marks (`accesses`, optional, Python)
 

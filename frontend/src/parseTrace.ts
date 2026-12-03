@@ -4,6 +4,10 @@ import type { Trace } from './types';
 // This reader deliberately accepts only the documented version, not guessed future shapes.
 const LIMIT_KINDS = ['events', 'objects', 'stack_depth', 'output_chars', 'wall_time', 'step_time', 'cpu_time', 'memory', 'recording_size'];
 export const MAX_BYTES = 20 * 1024 * 1024;
+// What a compact file may stand for once unpacked. Unpacked events share their unchanged nodes in memory, so this bounds
+// the work of reading and checking every step (not memory, which stays near the file's own size): a 10,000-step run
+// over a 250-node list stands for about 36 MB and opens in about a second.
+export const MAX_EXPANDED = 64 * 1024 * 1024;
 const fail = (path: string, detail: string): never => { throw new Error(`${path}: ${detail}`); };
 function record(x: unknown, p: string): Record<string, unknown> {
   if (!x || typeof x !== 'object' || Array.isArray(x)) fail(p, 'expected an object');
@@ -150,7 +154,7 @@ export function parseTrace(raw: string, opts: ParseOptions = {}): Trace {
   if (new TextEncoder().encode(raw).length > MAX_BYTES) fail('File', 'larger than the 20 MiB replay limit');
   let data: unknown;
   try { data = JSON.parse(raw); } catch { fail('File', 'not valid JSON'); }
-  data = expandNodePool(data, opts.maxExpandedBytes ?? MAX_BYTES);
+  data = expandNodePool(data, opts.maxExpandedBytes ?? MAX_EXPANDED);
   const t = record(data, 'Trace');
   if (t.schema_version !== 'codeviz.trace/1.0') fail('schema_version', 'supported version is codeviz.trace/1.0');
   text(t.source, 'source');
