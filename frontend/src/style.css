@@ -158,6 +158,8 @@ footer { color:var(--muted); font-size:11px; border-top:1px solid var(--line); m
 .run-actions { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; margin-top:12px; }
 .run-panel .error { margin:12px 0 0; }
 .offline-help { border:1px dashed var(--warn); border-radius:12px; padding:12px 16px; margin-top:12px; font-size:13px; }
+/* Cloudflare Turnstile's box (src/api.ts): empty unless the check needs a click, then shown in the corner. */
+.visitor-check { position:fixed; right:16px; bottom:16px; z-index:1000; }
 .mono { font-family:var(--mono); }
 .line-number { flex:none; width:46px; min-width:46px; padding:0 12px 0 14px; text-align:right; color:var(--muted); user-select:none; background:none; border:0; border-radius:0; min-height:0; font:inherit; font-size:13px; cursor:pointer; position:relative; }
 .line-number:hover { color:var(--ink); }

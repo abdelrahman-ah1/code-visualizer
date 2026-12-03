@@ -176,6 +176,10 @@ The last two commands are optional for normal use, required for browser tests. T
 
 **Code split.** The replay screen (`components/Replay.tsx` and everything it draws) is a separate file: the first screen (examples, editor, run panel) does not need it. `App.tsx` fetches it once the first screen is idle, or at once when a recording arrives first, and every path that shows a recording waits for it, so the replay appears in the same render as before. This took the first screen from 397 KB of JavaScript (126 KB gzipped) to 270 KB (85 KB). The exported session page is still one file: its build inlines the split.
 
+**Click Run to first picture.** `node perf/first-picture.mjs http://127.0.0.1:8000` times, in real Chromium against a public-mode server that serves the built page, how long a new visitor waits from pressing **Run and record** until the first step is painted. `python -m backend.targets_bench` (repository root) starts such a server and runs it along with the other launch targets.
+
+**On a public server.** `src/api.ts` is the one place runs are sent from. It reads `/api/health` (public mode, the Turnstile site key, paused languages), passes Cloudflare's invisible Turnstile check before the first run when the server asks for one (`POST /api/visitor`), and resends a run once when the server says the browser's check has expired. On a public server the run panel says "Server online", says that programs run on the server in a sandbox, links the terms and privacy pages, and shows the server's message for a paused language. `tests/public.spec.ts` checks all of this against a real public backend serving the built page, with Cloudflare faked on both sides, and that the Content-Security-Policy blocks nothing the page needs during a Python run, a C++ run and a growth estimate. It needs `dist/` and a working sandbox, so it runs in CI's Chromium job and is skipped elsewhere.
+
 ## What M2 does and does not do
 
 - Shows source, the current event, all captured frames/locals, a text heap inspector and captured stdout/stderr.

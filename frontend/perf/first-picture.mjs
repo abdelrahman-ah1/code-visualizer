@@ -19,7 +19,7 @@ async function once(source) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   try {
     await page.goto(base);
-    await page.getByTestId('backend-state').filter({ hasText: 'Backend online' }).waitFor({ timeout: 30000 });
+    await page.getByTestId('backend-state').filter({ hasText: /(Backend|Server) online/ }).waitFor({ timeout: 30000 });
     const edit = page.getByRole('button', { name: 'Edit code' });
     if (await edit.isVisible()) await edit.click();
     await page.getByLabel('Python source code').fill(source);

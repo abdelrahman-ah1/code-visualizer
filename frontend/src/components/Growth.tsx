@@ -1,10 +1,11 @@
-// "How the work grows": run the recorded program again at several input sizes through the local backend's counting
+// "How the work grows": run the recorded program again at several input sizes through the backend's counting
 // mode (POST /api/count: no recording, just line runs and calls), then show the counts, a chart and the closest growth
 // curve (growth.ts). The verdict is an estimate from the sizes actually run, and says so.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Trace } from '../types';
 import { SIZES, findSizeLiterals, fitGrowth, modelName, withSize } from '../growth';
 import type { Fit } from '../growth';
+import { errorText, isHosted, noteHealth, postRun, VisitorCheckError } from '../api';
 import { Info } from './Info';
 
 interface Run { n: number; status: string; lines: number | null; calls: number | null; ms: number; error?: string }
@@ -25,7 +26,7 @@ export function Growth({ trace }: { trace: Trace }) {
   useEffect(() => {
     let live = true;
     fetch('/api/health').then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((h) => { if (live) setBackend(language === 'cpp' && !h?.cpp?.gcov ? 'no-cpp' : 'online'); })
+      .then((h) => { noteHealth(h); if (live) setBackend(language === 'cpp' && !h?.cpp?.gcov ? 'no-cpp' : 'online'); })
       .catch(() => { if (live) setBackend('offline'); });
     return () => { live = false; };
   }, [language]);
@@ -41,15 +42,14 @@ export function Growth({ trace }: { trace: Trace }) {
         if (done.length >= MAX_RUNS) { setNote(`Stopped after ${MAX_RUNS} sizes.`); break; }
         if (performance.now() - started > BUDGET_MS) { setNote('Stopped: the 30-second budget for one measurement is used up.'); break; }
         let res: Response;
-        for (;;) {   // another run in progress (HTTP 429): wait a moment and try again
+        for (;;) {   // another run in progress (HTTP 429): wait a moment and try again, within the budget
           // Stop aborts this request too: the backend then ends the program at once (it watches for the browser leaving).
           inFlight.current = new AbortController();
-          res = await fetch('/api/count', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: inFlight.current.signal,
-            body: JSON.stringify({ source: withSize(trace.source, at, n), language, timeout: 5 }) });
-          if (res.status !== 429) break;
+          res = await postRun('/api/count', { source: withSize(trace.source, at, n), language, timeout: 5 }, inFlight.current.signal);
+          if (res.status !== 429 || stopped.current || performance.now() - started > BUDGET_MS) break;
           await new Promise((r) => setTimeout(r, 400));
         }
-        if (!res.ok) { setNote(`The backend refused a run (HTTP ${res.status}).`); break; }
+        if (!res.ok) { setNote(await errorText(res)); break; }
         const r = await res.json();
         const run: Run = { n, status: r.status, lines: r.lines, calls: r.calls, ms: r.ms ?? 0, error: r.error?.type };
         done.push(run); setRuns([...done]);
@@ -62,7 +62,8 @@ export function Growth({ trace }: { trace: Trace }) {
         if (run.ms > SLOW_RUN_MS) { setNote(`Stopped: n = ${n} took ${(run.ms / 1000).toFixed(1)} s, so bigger sizes would be slow.`); break; }
       }
     } catch (e) {
-      setNote(e instanceof DOMException && e.name === 'AbortError' ? 'Stopped.' : 'The local backend could not be reached.');
+      setNote(e instanceof DOMException && e.name === 'AbortError' ? 'Stopped.' : e instanceof VisitorCheckError ? e.message
+        : isHosted() ? 'The server could not be reached.' : 'The local backend could not be reached.');
     } finally { inFlight.current = null; setRunning(false); }
   }
 

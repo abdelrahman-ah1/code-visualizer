@@ -30,7 +30,7 @@ function loadReplay(): Promise<ReplayModule> {
 const VIEWER_FAILED = 'Could not load the viewer. Check your connection and reload the page.';
 
 // The editor draft survives a page refresh. It stays in this browser (localStorage), is never
-// sent anywhere except to the local backend when you press Run, and is not part of exports.
+// sent anywhere except to the backend when you press Run, and is not part of exports.
 // Stands in for the recording text when it arrived pooled (the parsed trace is kept; plain 1.0 text is rebuilt on save).
 const REBUILD_ON_SAVE = '\u0000pooled';
 const DRAFT_KEY = 'codeviz.draft.v1';

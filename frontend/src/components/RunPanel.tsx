@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isHosted, noteHealth, postRun, VisitorCheckError } from '../api';
 import { CodeEditor } from './CodeEditor';
 import { Info } from './Info';
 
-// M4: paste code, run it through the LOCAL backend, get a trace back. The backend is
-// http://127.0.0.1:8000, reached through the dev server's /api proxy (see vite.config.ts), so
-// the browser only ever talks to its own origin.
+// M4: paste code, run it through the backend, get a trace back. Locally the backend is http://127.0.0.1:8000, reached
+// through the dev server's /api proxy (see vite.config.ts); on a public server it serves this page itself. Either way
+// the browser only ever talks to its own origin (src/api.ts).
 export const MAX_SOURCE_BYTES = 65536;
 export type Language = 'python' | 'cpp';
 export const LANGUAGE_NAMES: Record<Language, string> = { python: 'Python', cpp: 'C++' };
 export interface ExampleProgram { id: string; title: string; source: string; stdin: string; language?: Language }
 export interface RunInfo { bytes: number; serverMs: number | null; roundTripMs: number }
 type Cpp = { available: boolean; gpp: boolean; gdb: boolean; unsupported_platform?: boolean } | null;
-type Backend = { state: 'checking' } | { state: 'online'; python: string; cpp: Cpp } | { state: 'offline' };
+type Backend = { state: 'checking' } | { state: 'online'; python: string; cpp: Cpp; paused: string[] } | { state: 'offline' };
 // Python records about 10,000 steps in 0.3 to 2.5 s and sends them compact; C++ steps under gdb cost about 1 ms each, so 2,000 is its most.
 const EVENT_CHOICES = { python: [500, 1000, 2000, 5000, 10000], cpp: [500, 1000, 2000] }, TIMEOUT_CHOICES = [2, 5, 10]; // C++ needs about 0.5 s of compile and start-up time on top of the program itself
 
@@ -44,9 +45,10 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
       const health = await fetch('/api/health', { signal: AbortSignal.timeout(3000) });
       if (!health.ok) throw new Error('health');
       const body = await health.json(), python = String(body.python ?? ''), cpp: Cpp = body.cpp && typeof body.cpp === 'object' ? body.cpp : null;
+      const server = noteHealth(body);
       const list = await fetch('/api/examples', { signal: AbortSignal.timeout(3000) });
       if (list.ok) setExamples((await list.json()).examples as ExampleProgram[]);
-      setBackend({ state: 'online', python, cpp });
+      setBackend({ state: 'online', python, cpp, paused: server.paused });
     } catch { setBackend({ state: 'offline' }); }
   }, []);
   useEffect(() => { void check(); return () => controller.current?.abort(); }, [check]);
@@ -65,34 +67,38 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     controller.current = abort; setRunning(true); setMessage(''); setInfo(null);
     const started = performance.now();
     try {
-      const response = await fetch('/api/trace', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, signal: abort.signal,
-        body: JSON.stringify({ source, stdin, language, timeout, max_events: limit, pooled: true,
-          ...(from !== null ? { start_line: from } : {}) })
-      });
+      const response = await postRun('/api/trace', { source, stdin, language, timeout, max_events: limit, pooled: true,
+        ...(from !== null ? { start_line: from } : {}) }, abort.signal);
       const text = await response.text();
       if (id !== runId.current) return;
       if (!response.ok) {
         let why = `The backend answered ${response.status}.`;
         try { why = JSON.parse(text).error.message; } catch { /* not our JSON error: keep the generic text */ }
-        setMessage(response.status === 429 ? `${why}` : why);
+        setMessage(why);
         return;
       }
       const next = { bytes: text.length, serverMs: serverTime(response.headers.get('server-timing')), roundTripMs: performance.now() - started };
-      setInfo(next); setBackend((b) => (b.state === 'online' ? b : { state: 'online', python: '', cpp: null }));
+      setInfo(next); setBackend((b) => (b.state === 'online' ? b : { state: 'online', python: '', cpp: null, paused: [] }));
       onResult(text, next);
     } catch (e) {
       if (id !== runId.current || (e instanceof DOMException && e.name === 'AbortError')) return;
+      if (e instanceof VisitorCheckError) { setMessage(e.message); return; }
       setBackend({ state: 'offline' });
-      setMessage('Could not reach the local backend. Start it (see the box below), then press Run again.');
+      setMessage(isHosted() ? 'Could not reach the server. Check your connection, then press Run again.'
+        : 'Could not reach the local backend. Start it (see the box below), then press Run again.');
     } finally { if (id === runId.current) setRunning(false); }
   }
-  function cancel() { runId.current++; controller.current?.abort(); setRunning(false); setMessage('Cancelled. The run on this computer was stopped too.'); }
+  function cancel() {
+    runId.current++; controller.current?.abort(); setRunning(false);
+    setMessage(`Cancelled. The run on ${isHosted() ? 'the server' : 'this computer'} was stopped too.`);
+  }
+  const hosted = isHosted(), paused = backend.state === 'online' && backend.paused.includes(language);
 
   return <section className={`panel run-panel${collapsed ? ' collapsed' : ''}`} aria-label="Run your code">
-    <div className="run-head"><h2>Write code <small>{LANGUAGE_NAMES[language]} · runs on this computer</small></h2>
+    <div className="run-head"><h2>Write code <small>{LANGUAGE_NAMES[language]} · {hosted ? 'runs on the server, in a sandbox' : 'runs on this computer'}</small></h2>
     <span className={`backend-badge ${backend.state}`} role="status" data-testid="backend-state">{backend.state === 'online'
-      ? `Backend online${backend.python ? ` · Python ${backend.python}` : ''}` : backend.state === 'checking' ? 'Checking backend...' : 'Backend offline'}</span></div>
+      ? `${hosted ? 'Server' : 'Backend'} online${backend.python ? ` · Python ${backend.python}` : ''}`
+      : backend.state === 'checking' ? `Checking ${hosted ? 'server' : 'backend'}...` : `${hosted ? 'Server' : 'Backend'} offline`}</span></div>
     <div className="run-bar">
       <label className="example-label">Language<select aria-label="Language" value={language} onChange={(e) => { onLanguage(e.target.value as Language); setMessage(''); }}>
         <option value="python">Python</option><option value="cpp">C++</option></select></label>
@@ -126,13 +132,21 @@ export function RunPanel({ source, stdin, language, onSource, onStdin, onLanguag
     {cppMissing && backend.state === 'online' && !backend.cpp?.unsupported_platform && <div className="offline-help" data-testid="cpp-missing">
       <b>C++ tools not found.</b> This backend needs {[!backend.cpp?.gpp && 'g++', !backend.cpp?.gdb && 'gdb'].filter(Boolean).join(' and ')} on its PATH.
       On Ubuntu or WSL: <code>sudo apt install g++ gdb</code>, then press Check again.<br/><button type="button" onClick={() => void check()}>Check again</button></div>}
+    {paused && !message && <div className="offline-help" data-testid="language-paused"><b>{LANGUAGE_NAMES[language]} runs are paused for a while.</b> The
+      server is busy; saved recordings and the examples still open. Try again later.</div>}
     {message && <div className="error" role="alert" data-testid="run-error"><b>Run failed</b><p>{message}</p></div>}
     {info && !message && <p className="hint" data-testid="run-info">Recorded {(info.bytes / 1e6).toFixed(2)} MB in {Math.round(info.roundTripMs)} ms{info.serverMs !== null
       ? `, of which ${Math.round(info.serverMs)} ms on the backend` : ''}.</p>}
-    {backend.state === 'offline' && <div className="offline-help" data-testid="offline-help"><b>Backend not running.</b> Opening saved recordings below still works.
-      To run code, open a second terminal in the repository folder:<pre>{`pip install -r backend/requirements.txt\npython -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`}</pre>
-      <button type="button" onClick={() => void check()}>Check again</button></div>}
-    <p className="hint">Run only programs you trust. <Info label="Why only trusted programs">They run as you, can read your files and use the network, and the backend
-      is not a sandbox. Nothing is sent anywhere except to the backend on this computer.</Info></p>
+    {backend.state === 'offline' && (hosted
+      ? <div className="offline-help" data-testid="offline-help"><b>The server cannot be reached right now.</b> Opening saved recordings below still works.
+        <br/><button type="button" onClick={() => void check()}>Check again</button></div>
+      : <div className="offline-help" data-testid="offline-help"><b>Backend not running.</b> Opening saved recordings below still works.
+        To run code, open a second terminal in the repository folder:<pre>{`pip install -r backend/requirements.txt\npython -m uvicorn backend.app:app --host 127.0.0.1 --port 8000`}</pre>
+        <button type="button" onClick={() => void check()}>Check again</button></div>)}
+    {hosted
+      ? <p className="hint" data-testid="hosted-note">Your program runs on this site's server, in a sandbox with no network; keep secrets out of it.
+        {' '}<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></p>
+      : <p className="hint">Run only programs you trust. <Info label="Why only trusted programs">They run as you, can read your files and use the network, and the backend
+        is not a sandbox. Nothing is sent anywhere except to the backend on this computer.</Info></p>}
   </section>;
 }
