@@ -111,3 +111,4 @@ CI (`.github/workflows/ci.yml`) runs all of these on every push and pull request
 - `WSL_SETUP.md`: running C++ on Windows
 - `docs/`: per-milestone test reports and file-by-file walkthroughs (`docs/frontend/` for the M2 to M4 interface, including `PERF_REPORT.md`)
 - `plan.md`: roadmap. `agent.md`: guide for coding agents.
+- `docs/LAUNCH_PLAN.md`: plan for a public launch: speed targets, hosting at low or no cost, safety, unique features and the four phases
