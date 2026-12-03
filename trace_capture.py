@@ -4,6 +4,7 @@ import atexit
 import contextlib
 import json
 import logging
+import marshal
 import os
 from pathlib import Path
 import shutil
@@ -151,10 +152,10 @@ class WarmPool:
         root = Path(tempfile.mkdtemp(prefix=self.prefix))
         log = (root / "worker.log").open("wb")
         try:
-            proc = subprocess.Popen(
-                sandbox.wrap([sys.executable, "-I", str(self.script), "--wait", str(root)], writable=[root],
-                             readable=[self.script], cwd=root), cwd=root,
-                env=_child_env(), stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=(os.name == "posix"))
+            cmd, readable = _worker_command(self.script, "--wait", root)
+            proc = subprocess.Popen(sandbox.wrap(cmd, writable=[root], readable=readable, cwd=root), cwd=root,
+                                    env=_child_env(), stdin=subprocess.PIPE, stdout=log, stderr=log,
+                                    start_new_session=(os.name == "posix"))
         except BaseException:
             log.close()
             shutil.rmtree(root, ignore_errors=True)
@@ -206,6 +207,53 @@ def _stop_warm():
         pool.resize(0)
 
 
+# The workers' code, compiled once per server process. Run as a script, worker.py was compiled again on every run (about
+# 12 ms of processor time, a quarter of a small run). A two-line stub now executes the compiled form (marshal, the format
+# of .pyc files) with the script's own name, so tracebacks and the program's view of sys.argv stay the same.
+_STUB = ("import marshal, sys\n"
+         "script, code = sys.argv[1:3]\n"
+         "sys.argv = [script] + sys.argv[3:]\n"
+         "with open(code, 'rb') as f:\n"
+         "    code = marshal.load(f)\n"
+         "exec(code, {'__name__': '__main__', '__file__': script, '__builtins__': __builtins__})\n")
+_COMPILED = {}               # script -> (its mtime and size when compiled, the compiled file)
+_COMPILED_LOCK = threading.Lock()
+_compiled_dir = None
+
+
+def _compiled(script):
+    """A file holding `script` compiled, made the first time and again only when the script changes."""
+    global _compiled_dir
+    script = str(script)
+    st = os.stat(script)
+    with _COMPILED_LOCK:
+        known = _COMPILED.get(script)
+        if known and known[0] == (st.st_mtime_ns, st.st_size) and os.path.exists(known[1]):
+            return known[1]
+        if _compiled_dir is None or not os.path.isdir(_compiled_dir):
+            _compiled_dir = tempfile.mkdtemp(prefix="codeviz-code-")
+        with open(script, "rb") as f:
+            code = compile(f.read(), script, "exec", dont_inherit=True)
+        target = os.path.join(_compiled_dir, "%s-%d.marshal" % (Path(script).stem, st.st_mtime_ns))
+        with open(target + ".tmp", "wb") as f:
+            marshal.dump(code, f)
+        os.replace(target + ".tmp", target)
+        _COMPILED[script] = ((st.st_mtime_ns, st.st_size), target)
+        return target
+
+
+@atexit.register
+def _remove_compiled():
+    if _compiled_dir:
+        shutil.rmtree(_compiled_dir, ignore_errors=True)
+
+
+def _worker_command(script, *args):
+    """(the command line that starts `script` with `args`, the files the sandbox must let it read)."""
+    code = _compiled(script)
+    return [sys.executable, "-I", "-c", _STUB, str(script), code, *map(str, args)], [script, code]
+
+
 def _child_env():
     # A fresh interpreter, temp cwd, no inherited PYTHONPATH or secret env vars.
     return {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
@@ -219,7 +267,7 @@ def _worker_run(script, request, timeout, cancel, prefix):
     warm = pool.take()
     root = warm[2] if warm else Path(tempfile.mkdtemp(prefix=prefix))
     try:
-        (root / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        (root / "request.marshal").write_bytes(marshal.dumps(request))   # the worker reads it without importing json
         if warm:
             proc, log = warm[1], warm[3]
             try:
@@ -234,9 +282,9 @@ def _worker_run(script, request, timeout, cancel, prefix):
             # This is process separation, NOT a security boundary (sandbox.py adds the boundary where it works).
             log = (root / "worker.log").open("wb")
             try:
+                cmd, readable = _worker_command(pool.script, root)
                 proc = subprocess.Popen(
-                    sandbox.wrap([sys.executable, "-I", str(pool.script), str(root)], writable=[root], readable=[pool.script],
-                                 cwd=root), cwd=root,
+                    sandbox.wrap(cmd, writable=[root], readable=readable, cwd=root), cwd=root,
                     env=_child_env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                     start_new_session=(os.name == "posix"),
                 )

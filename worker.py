@@ -1,14 +1,23 @@
-"""Worker implementation. Internal protocol; use trace_capture.py to launch."""
-import ast
+"""Worker implementation. Internal protocol; use trace_capture.py to launch.
+
+Every run starts a fresh interpreter, so what this file imports is paid on every run: it imports only modules built into
+the interpreter (no re, enum or functools behind them). The standard json and ast modules would load those, about 10 ms
+of a run's start; the few parts used here are taken from their C halves (_json, _ast) below instead."""
+import _ast
 import errno
 import io
-import json
-import math
-import collections
 from itertools import islice
-from pathlib import Path
+import marshal
+import math
+import os
 import sys
-import types
+
+try:
+    from _collections import deque
+except ImportError:            # an interpreter without the C half: the standard module
+    from collections import deque
+
+FunctionType, BuiltinFunctionType, ModuleType = type(lambda: None), type(len), type(sys)
 
 FILENAME = "<visualized>"
 
@@ -38,8 +47,28 @@ class BoundedOutput(io.StringIO):
 
 
 _INTS = {}
-_ENCODE = json.JSONEncoder(ensure_ascii=True, allow_nan=False, check_circular=False,
-                         separators=(",", ":")).encode
+
+
+def _not_json(o):
+    raise TypeError(f"Object of type {o.__class__.__name__} is not JSON serializable")
+
+
+try:
+    from _json import encode_basestring_ascii, make_encoder
+
+    # Exactly what json.dumps(o, ensure_ascii=True, allow_nan=..., separators=...) runs underneath.
+    def _encoder(allow_nan, separators, check_circular):
+        encode = make_encoder({} if check_circular else None, _not_json, encode_basestring_ascii, None,
+                              separators[1], separators[0], False, False, allow_nan)
+        return lambda o: "".join(encode(o, 0))
+except ImportError:            # no C half: the standard module
+    def _encoder(allow_nan, separators, check_circular):
+        import json
+        return json.JSONEncoder(ensure_ascii=True, allow_nan=allow_nan, check_circular=check_circular,
+                                separators=separators).encode
+
+_ENCODE = _encoder(False, (",", ":"), False)
+_ENCODE_FINAL = _encoder(True, (", ", ": "), True)      # as json.dumps(final, ensure_ascii=True) wrote it
 
 
 class Encoder:
@@ -78,7 +107,7 @@ class Encoder:
                     truncated.append("string")
                 return {"kind": "scalar", "type": "str", "value": value[:1000],
                         "truncated": len(value) > 1000}
-            if t in (types.FunctionType, type, types.BuiltinFunctionType, types.ModuleType):
+            if t in (FunctionType, type, BuiltinFunctionType, ModuleType):
                 return {"kind": "opaque", "type": t.__name__}
             oid = id(value)
             if oid not in self.ids:
@@ -100,7 +129,7 @@ class Encoder:
                 if len(value) > 40:
                     truncated.append("items")
                     node["truncated"] = True
-            elif t is collections.deque:
+            elif t is deque:
                 # Front-to-back order, like list. The exact built-in only: a deque subclass keeps the fields/opaque path.
                 node["items"] = [encode(x, depth + 1) for x in islice(value, 40)]
                 node["length"] = len(value)
@@ -310,6 +339,117 @@ def _cv_enum(seq):
 INDEX = "__cv_index__"
 
 
+def _fields(node):
+    for field in node._fields:
+        try:
+            yield field, getattr(node, field)
+        except AttributeError:
+            pass
+
+
+def _children(node):
+    for _, value in _fields(node):
+        if isinstance(value, _ast.AST):
+            yield value
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, _ast.AST):
+                    yield item
+
+
+class _NodeTransformer:
+    """ast.NodeTransformer, as in the standard library."""
+    def visit(self, node):
+        return getattr(self, "visit_" + node.__class__.__name__, self.generic_visit)(node)
+
+    def generic_visit(self, node):
+        for field, old_value in _fields(node):
+            if isinstance(old_value, list):
+                new_values = []
+                for value in old_value:
+                    if isinstance(value, _ast.AST):
+                        value = self.visit(value)
+                        if value is None:
+                            continue
+                        if not isinstance(value, _ast.AST):
+                            new_values.extend(value)
+                            continue
+                    new_values.append(value)
+                old_value[:] = new_values
+            elif isinstance(old_value, _ast.AST):
+                new_node = self.visit(old_value)
+                if new_node is None:
+                    delattr(node, field)
+                else:
+                    setattr(node, field, new_node)
+        return node
+
+
+def _copy_location(new_node, old_node):
+    """ast.copy_location, as in the standard library."""
+    for attr in ("lineno", "col_offset", "end_lineno", "end_col_offset"):
+        if attr in old_node._attributes and attr in new_node._attributes:
+            value = getattr(old_node, attr, None)
+            if value is not None or (hasattr(old_node, attr) and attr.startswith("end_")):
+                setattr(new_node, attr, value)
+    return new_node
+
+
+def _fix_missing_locations(node):
+    """ast.fix_missing_locations, as in the standard library."""
+    def fix(node, lineno, col_offset, end_lineno, end_col_offset):
+        if "lineno" in node._attributes:
+            if not hasattr(node, "lineno"):
+                node.lineno = lineno
+            else:
+                lineno = node.lineno
+        if "end_lineno" in node._attributes:
+            if getattr(node, "end_lineno", None) is None:
+                node.end_lineno = end_lineno
+            else:
+                end_lineno = node.end_lineno
+        if "col_offset" in node._attributes:
+            if not hasattr(node, "col_offset"):
+                node.col_offset = col_offset
+            else:
+                col_offset = node.col_offset
+        if "end_col_offset" in node._attributes:
+            if getattr(node, "end_col_offset", None) is None:
+                node.end_col_offset = end_col_offset
+            else:
+                end_col_offset = node.end_col_offset
+        for child in _children(node):
+            fix(child, lineno, col_offset, end_lineno, end_col_offset)
+    fix(node, 1, 0, 1, 0)
+    return node
+
+
+def _walk(node):
+    """Every node of the tree (ast.walk; the order differs, which no caller here depends on)."""
+    todo = [node]
+    while todo:
+        node = todo.pop()
+        todo.extend(_children(node))
+        yield node
+
+
+class ast:
+    """The parts of the standard ast module used here: the node classes come from _ast, the four helpers are above."""
+    NodeTransformer = _NodeTransformer
+    copy_location = staticmethod(_copy_location)
+    fix_missing_locations = staticmethod(_fix_missing_locations)
+    walk = staticmethod(_walk)
+
+    @staticmethod
+    def parse(source, filename):
+        return compile(source, filename, "exec", _ast.PyCF_ONLY_AST, dont_inherit=True)
+
+
+for _name in dir(_ast):
+    if not _name.startswith("_"):
+        setattr(ast, _name, getattr(_ast, _name))
+
+
 class AccessTransform(ast.NodeTransformer):
     """v[i] -> _cv_get(v, i); v[i] = x -> _cv_set(v, i, x); v[i] += x -> note, then the original statement;
     for x in seq -> for __cv_index__, x in _cv_enum(seq) plus one note. Slices, del, chained assignment, attribute
@@ -387,9 +527,8 @@ class AccessTransform(ast.NodeTransformer):
 
 def instrument(tree):
     """The transformed tree, with every new node carrying the line of the code it stands for."""
-    import ast as _ast
     out = AccessTransform().visit(tree)
-    _ast.fix_missing_locations(out)
+    ast.fix_missing_locations(out)
     return out
 
 
@@ -416,7 +555,8 @@ def _delta(old, new):
 def run(root):
     # Best effort Unix limits. Windows relies on the parent's wall timeout.
     resource_limits = False
-    req = json.loads((root / "request.json").read_text(encoding="utf-8"))
+    with open(os.path.join(root, "request.marshal"), "rb") as f:
+        req = marshal.load(f)                       # written by the launcher (trace_capture.py), never by the program
     try:
         import resource
         # CPU backstop: a bit above the wall-clock limit, so the parent's timeout decides first.
@@ -445,7 +585,7 @@ def run(root):
     side = {}
     if pooled:
         for name in ("nodes", "frames", "stdout", "stderr"):
-            side[name] = (root / (name + ".txt")).open("w", encoding="utf-8", errors="surrogatepass", newline="", buffering=1)
+            side[name] = open(os.path.join(root, name + ".txt"), "w", encoding="utf-8", errors="surrogatepass", newline="", buffering=1)
 
     access_stream = [None]
     # Record only from a chosen line: until that line is about to run for the first time, events are skipped (no
@@ -460,7 +600,7 @@ def run(root):
         if not found or step < 0:
             return
         if access_stream[0] is None:
-            access_stream[0] = (root / "accesses.jsonl").open("w", encoding="utf-8", buffering=1)
+            access_stream[0] = open(os.path.join(root, "accesses.jsonl"), "w", encoding="utf-8", buffering=1)
         access_stream[0].write(_ENCODE({"step": step, "accesses": found}) + "\n")
 
     def u16(key, text):
@@ -473,7 +613,7 @@ def run(root):
         out_len[key] = (text, n)
         return n
 
-    with (root / "events.jsonl").open("w", encoding="utf-8", buffering=1) as stream:
+    with open(os.path.join(root, "events.jsonl"), "w", encoding="utf-8", buffering=1) as stream:
         def trace(frame, event, arg):
             nonlocal count, used_delta
             if frame.f_code.co_filename != FILENAME:
@@ -541,7 +681,6 @@ def run(root):
             return trace
         try:
             # Explicitly reject constructs whose scheduling this starter cannot model.
-            import ast
             try:
                 tree = ast.parse(req["source"], FILENAME)
             except (SyntaxError, ValueError) as exc:
@@ -600,7 +739,8 @@ def run(root):
     if access_stream[0] is not None:
         access_stream[0].close()
     if pooled and used_delta:
-        (root / "deltas.flag").write_text("1")
+        with open(os.path.join(root, "deltas.flag"), "w") as f:
+            f.write("1")
     final = {"status": status, "complete": status in ("ok", "error"),
              "stdout": stdout.getvalue(), "stderr": stderr.getvalue(),
              "resource_limits_applied": resource_limits}
@@ -615,7 +755,8 @@ def run(root):
                                 "message": f"Line {start_line} never ran, so nothing was recorded. Choose a line the program reaches."})
     if diagnostics:
         final["diagnostics"] = diagnostics
-    (root / "final.json").write_text(json.dumps(final, ensure_ascii=True), encoding="utf-8")
+    with open(os.path.join(root, "final.json"), "w", encoding="utf-8") as f:
+        f.write(_ENCODE_FINAL(final))
 
 
 MAX_MESSAGE = 300
@@ -669,7 +810,6 @@ def _parse_failure(exc):
 def wait_for_go():
     """Warm start (trace_capture.WarmPool): everything is imported, so wait for the launcher's "go" on stdin, then put
     /dev/null in its place, as in a cold start: the program's input comes from the request, never from the pipe."""
-    import os
     import resource  # noqa: F401  (imported here, before the run, like the rest)
     go = sys.stdin.buffer.readline()
     devnull = os.open(os.devnull, os.O_RDONLY)
@@ -682,6 +822,6 @@ def wait_for_go():
 if __name__ == "__main__":
     if sys.argv[1] == "--wait":
         wait_for_go()
-        run(Path(sys.argv[2]))
+        run(sys.argv[2])
     else:
-        run(Path(sys.argv[1]))
+        run(sys.argv[1])
