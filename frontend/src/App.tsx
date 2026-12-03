@@ -84,11 +84,13 @@ export function App() {
     return () => window.cancelIdleCallback(handle);
   }, [start.trace]);
 
-  // While the reader has not picked a theme, follow the system when it changes (for example at sunset).
+  // While the reader has not picked a theme, follow the system when it changes (for example at sunset). It is read
+  // again once the listener is on, in case the system changed between the first render and this effect.
   useEffect(() => {
     if (storedTheme() !== null || typeof matchMedia !== 'function') return;
     const mq = matchMedia('(prefers-color-scheme: light)'), follow = () => { if (storedTheme() === null) setDark(!mq.matches); };
     mq.addEventListener('change', follow);
+    follow();
     return () => mq.removeEventListener('change', follow);
   }, []);
   useEffect(() => {
