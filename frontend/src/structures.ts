@@ -418,13 +418,28 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   // Lane assignment: a structure keeps a lane one of its members already had, so rows do not shuffle.
   // When a list splits, the half that still starts at the lane's old head keeps the lane.
   const claimed = new Set<number>(), laneFor: number[] = new Array(structures.length);
+  const cellOf = new Map<string, { parent: string; cell: number }>();   // array structure -> the array cell that first points at it
+  for (const st of structures) if (st.kind === 'array') (heap[st.ids[0]].items ?? []).forEach((v, cell) => {
+    if (v.kind === 'ref' && heap[v.id] && isArray(heap[v.id]) && !cellOf.has(v.id) && v.id !== st.ids[0]) cellOf.set(v.id, { parent: st.ids[0], cell });
+  });
   const claim = (i: number, lane: number) => { claimed.add(lane); laneFor[i] = lane; state.headOf.set(lane, structures[i].ids[0]); for (const id of structures[i].ids) state.laneOf.set(id, lane); };
   structures.forEach((st, i) => { const l = state.laneOf.get(st.ids[0]); if (l !== undefined && state.headOf.get(l) === st.ids[0] && !claimed.has(l)) claim(i, l); });
   structures.forEach((st, i) => {
     if (laneFor[i] !== undefined) return;
     const wanted = [...new Set(st.ids.map((id) => state.laneOf.get(id)).filter((l): l is number => l !== undefined))].sort((a, b) => a - b);
     let lane = wanted.find((l) => !claimed.has(l));
-    if (lane === undefined) { lane = 0; while (claimed.has(lane)) lane++; }
+    if (lane === undefined) {
+      // A structure that one cell of an array points at goes between the lanes of its siblings, in cell order, so the
+      // array's arrows fan out downward without one passing the caption of another (a deque of tuples reuses freed lanes).
+      const at = cellOf.get(st.ids[0]); let lo = -1, hi = Infinity;
+      if (at) heap[at.parent].items!.forEach((v, c) => {
+        const l = v.kind === 'ref' && v.id !== st.ids[0] && claimed.has(state.laneOf.get(v.id) ?? -1) ? state.laneOf.get(v.id)! : undefined;
+        if (l === undefined) return;
+        if (c < at.cell) lo = Math.max(lo, l); else hi = Math.min(hi, l);
+      });
+      lane = lo + 1; while (claimed.has(lane)) lane++;
+      if (lane > hi) { lane = 0; while (claimed.has(lane)) lane++; }
+    }
     claim(i, lane);
   });
   // Rows are the occupied lanes in order. A row closes up only when its whole structure disappears.
@@ -487,9 +502,13 @@ export function buildScene(event: TraceEvent, state: LayoutState, extra?: Map<nu
   const wrapW = Math.max(width, 1000);
   // With a tree, plain object cards (like the table that owns the arrays) go in a band just above the arrays that hold pointers,
   // so their arrows drop onto the array without crossing the arrows that leave it. Arrays without pointers stay above the band.
-  const firstPtrRow = occupied.findIndex((l) => lanePtr.get(l) === 1);
-  const above = firstPtrRow >= 0 && Object.keys(heap).some((id) => isRecord(heap[id]) && !boxes[id]
-    && Object.values(heap[id].fields ?? {}).some((v) => v.kind === 'ref' && heap[v.id] && isArray(heap[v.id]) && boxes[v.id]));
+  // Without such arrays, the band goes just above the highest array a record card points at, so the card's port link
+  // drops onto it instead of climbing past the captions of every row in between.
+  const cardTargets = Object.keys(heap).filter((id) => isRecord(heap[id]) && !boxes[id]).flatMap((id) => Object.values(heap[id].fields ?? {})
+    .flatMap((v) => v.kind === 'ref' && heap[v.id] && isArray(heap[v.id]) && boxes[v.id] ? [boxes[v.id].lane] : []));
+  const ptrRow = occupied.findIndex((l) => lanePtr.get(l) === 1);
+  const firstPtrRow = ptrRow >= 0 ? ptrRow : cardTargets.length ? Math.min(...cardTargets.map((l) => rowOf.get(l)!)) : -1;
+  const above = firstPtrRow >= 0 && cardTargets.length > 0;
   const splitY = above ? rowTop[firstPtrRow] : 0;
   let cx = GEOM.pad, cy = (above ? splitY : occupied.length ? lanesH : 0) + GEOM.tagH, crow = 0, totalH = lanesH;
   // Record cards that point at records of their own type (tree nodes) are laid out as a tree: children
@@ -907,8 +926,10 @@ function sampleBase(d: string, a: Box): Pt[] {   // points of a single-cubic or 
   const n = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number), pts: Pt[] = [];
   if (d.includes('C') && n.length >= 8) {
     const [x0, y0, x1, y1, x2, y2, x3, y3] = n;
-    for (let i = 0; i <= 40; i++) {
-      const t = i / 40, u = 1 - t;
+    // About one sample per 4px of control polygon, so a short swing near either end (over a caption) is not stepped over.
+    const N = Math.min(400, Math.max(40, Math.ceil((Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2)) / 4)));
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, u = 1 - t;
       pts.push({ x: a.x + u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
                  y: a.y + u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3 });
     }

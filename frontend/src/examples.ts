@@ -19,7 +19,7 @@ export const CARDS = [
   { file: '18_binary_search', label: 'Explore binary search example', title: 'Binary search', what: 'Halving the range: the work grows like log n.' },
   { file: '19_quicksort', label: 'Explore quicksort example', title: 'Quicksort', what: 'Divide and conquer: the work grows like n log n.' },
   { file: '20_grid_bfs', label: 'Explore grid search example', title: 'Shortest path on a grid', what: 'A queue visits every cell: n² work for an n × n grid.' },
-  { file: '21_hash_table', label: 'Explore hash table example', title: 'A hash table that never grows', what: 'Three buckets, more and more keys: each insert gets slower.' },
+  { file: '21_hash_table', label: 'Explore hash table example', title: 'A hash table that never grows', what: 'Four buckets, more and more keys: each insert gets slower.' },
   { file: 'cpp_04_binary_tree_insert', label: 'Explore C++ tree example', title: 'C++ binary tree', what: 'Pointers left and right as keys are inserted.' },
   { file: 'cpp_06_use_after_free', label: 'Explore C++ memory example', title: 'C++ use after free', what: 'A dangling pointer, caught by the memory check.' },
 ];

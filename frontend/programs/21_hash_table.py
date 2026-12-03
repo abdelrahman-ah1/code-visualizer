@@ -13,6 +13,6 @@ class HashTable:
         bucket.append([key, value])
 
 
-table = HashTable(3)
+table = HashTable(4)
 for key in range(6):
     table.put(key, key * key)
