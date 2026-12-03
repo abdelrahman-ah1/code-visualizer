@@ -1,0 +1,77 @@
+# Code Visualizer on one server: two copies of the app (blue and green: one serves visitors while the other takes the
+# next version), Caddy in front of them, and Cloudflare's tunnel, which brings visitors in without any open port.
+# deploy/update.sh drives it; see deploy/README.md. Settings and keys live in /etc/codeviz (deploy/setup.sh).
+name: codeviz
+
+x-app: &app
+  env_file: /etc/codeviz/app.env
+  environment:
+    # Visitors arrive through Cloudflare, then Caddy (172.30.89.10): their address is in CF-Connecting-IP, believed
+    # only from Caddy. Cloudflare serves the site over HTTPS.
+    CODEVIZ_CLIENT_IP_HEADER: CF-Connecting-IP
+    CODEVIZ_TRUSTED_PROXIES: 172.30.89.10
+    CODEVIZ_HTTPS: "1"
+    CODEVIZ_PAUSE_FILE: /run/codeviz/pause
+  volumes:
+    - /var/lib/codeviz/control:/run/codeviz:ro       # the overload switch (deploy/pause.sh)
+  read_only: true
+  tmpfs:
+    - /tmp:size=2g,exec                               # each run's folder, and the C++ builds
+  # bubblewrap makes each run's sandbox inside the container: seccomp.json is Docker's default list plus the namespace
+  # and mount calls it needs; AppArmor's default profile and Docker's masked /proc paths would block it too.
+  security_opt:
+    - seccomp=./seccomp.json
+    - apparmor=unconfined
+    - systempaths=unconfined
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  mem_limit: 3g
+  pids_limit: 512
+  restart: unless-stopped
+  stop_grace_period: 35s                              # runs in progress finish (10 s at most, plus the queue)
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "2" }          # one line per run; the privacy page says the log is short-lived
+
+services:
+  blue:
+    <<: *app
+    image: ${BLUE_IMAGE:-code-visualizer:latest}
+    ports: ["127.0.0.1:8001:8000"]                    # for deploy/smoke.sh on the server itself; not reachable from outside
+    networks: { codeviz: { ipv4_address: 172.30.89.21 } }
+  green:
+    <<: *app
+    image: ${GREEN_IMAGE:-code-visualizer:latest}
+    ports: ["127.0.0.1:8002:8000"]
+    networks: { codeviz: { ipv4_address: 172.30.89.22 } }
+  caddy:
+    image: caddy:2.11.9-alpine
+    # A folder, not the file: git replaces the Caddyfile with a new file, which a mount of the old file would not show.
+    command: caddy run --config /etc/caddy/site/Caddyfile --adapter caddyfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./caddy:/etc/caddy/site:ro
+      - /var/lib/codeviz/caddy:/etc/caddy/live:ro     # active.caddy: which copy serves (written by update.sh)
+    tmpfs: [/config, /data]
+    ports: ["127.0.0.1:8080:8080"]
+    networks: { codeviz: { ipv4_address: 172.30.89.10 } }
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    command: tunnel --no-autoupdate run               # the tunnel's public hostname points at http://caddy:8080
+    env_file: /etc/codeviz/tunnel.env                 # TUNNEL_TOKEN only
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [caddy]
+    networks: [codeviz]
+    profiles: [tunnel]
+
+networks:
+  codeviz:
+    ipam:
+      config:
+        - subnet: 172.30.89.0/24

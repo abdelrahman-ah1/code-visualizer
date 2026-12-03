@@ -41,8 +41,10 @@ class Server:
             self.port = s.getsockname()[1]
         full = dict(os.environ, CODEVIZ_PUBLIC="1", CODEVIZ_STATIC=str(static),
                     CODEVIZ_TOKEN_FILE=str(Path(self.folder.name) / "token"), **env)
+        # The server's log goes to a file: a pipe nobody reads would stop the server once it filled up (one line per run).
+        self.log = open(Path(self.folder.name) / "server.log", "w+b")
         self.proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", str(self.port)],
-                                     cwd=ROOT, env=full, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                                     cwd=ROOT, env=full, stdout=subprocess.DEVNULL, stderr=self.log)
         for _ in range(100):
             if self.proc.poll() is not None:
                 break
@@ -56,7 +58,13 @@ class Server:
         if self.proc.poll() is None:
             self.proc.terminate()
             self.proc.wait(timeout=10)
+        self.log.close()
         self.folder.cleanup()
+
+    def stderr(self):
+        """What the server has logged so far."""
+        self.log.flush()
+        return (Path(self.folder.name) / "server.log").read_text(errors="replace")
 
     def request(self, path, body=None, headers=None):
         data = None if body is None else json.dumps(body).encode()
@@ -98,7 +106,7 @@ class Public(unittest.TestCase):
     def server(self, **env):
         s = Server(**env)
         self.addCleanup(s.close)
-        self.assertIsNone(s.proc.poll(), s.proc.stderr.read().decode() if s.proc.poll() is not None else "")
+        self.assertIsNone(s.proc.poll(), s.stderr() if s.proc.poll() is not None else "")
         return s
 
     def test_serves_the_page_and_runs_without_a_token(self):
@@ -162,7 +170,7 @@ class Public(unittest.TestCase):
     def test_the_visitor_cookie(self):
         s = self.server()
         cookie = s.get("/api/health")[1]["set-cookie"]
-        self.assertRegex(cookie, r"^codeviz_visitor=[\w-]+\.[\w-]+; Path=/api; Max-Age=31536000; HttpOnly; SameSite=Lax$")
+        self.assertRegex(cookie, r"^codeviz_visitor=[\w-]+\.[0-9a-f]+\.[\w-]+; Path=/api; Max-Age=31536000; HttpOnly; SameSite=Lax$")
         mine = cookie.split(";")[0]
         self.assertNotIn("set-cookie", s.request("/api/health", headers={"cookie": mine})[1])   # a valid one is kept
         ident = mine.split("=", 1)[1].split(".")[0]
@@ -233,7 +241,7 @@ class Public(unittest.TestCase):
         s = Server(CODEVIZ_BWRAP="/nonexistent/bwrap")
         self.addCleanup(s.close)
         self.assertNotEqual(s.proc.wait(timeout=20), 0)
-        self.assertIn("needs a working sandbox", s.proc.stderr.read().decode())
+        self.assertIn("needs a working sandbox", s.stderr())
 
 
 if __name__ == "__main__":

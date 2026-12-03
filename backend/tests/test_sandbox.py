@@ -63,6 +63,27 @@ class Sandboxed(unittest.TestCase):
         out = self.python("import os\nprint(len([p for p in os.listdir('/proc') if p.isdigit()]))\n")
         self.assertLess(int(out.strip().splitlines()[-1]), 6)
 
+    @unittest.skipUnless(sandbox.blocks_namespaces(sandbox.bwrap_path() or "bwrap"), "needs bwrap 0.8 or later")
+    def test_python_cannot_make_namespaces_of_its_own(self):
+        # A user namespace of its own would let the program administer a network namespace too: kernel code (netfilter
+        # and more) that unprivileged programs otherwise never reach.
+        out = self.python("import os\nfor flag in [os.CLONE_NEWUSER, os.CLONE_NEWNET, os.CLONE_NEWNS]:\n"
+                          "    try:\n        os.unshare(flag)\n        print('made')\n    except OSError:\n        print('refused')\n")
+        self.assertEqual(out.split(), ["refused"] * 3)
+        self.assertEqual(sandbox.status()["nested_namespaces"], "blocked")
+
+    def test_programs_never_see_the_servers_secrets(self):
+        # A public server keeps its keys in its environment (deploy/env.example); runs get only a short allowlist.
+        os.environ["CODEVIZ_TURNSTILE_SECRET"] = "server-secret-4d2c"
+        self.addCleanup(os.environ.pop, "CODEVIZ_TURNSTILE_SECRET", None)
+        out = self.python("import os\nprint(sorted(os.environ))\nprint(open('/proc/1/environ', 'rb').read())\n")
+        self.assertNotIn("4d2c", out)
+        self.assertNotIn("CODEVIZ", out)
+        if HAVE_CPP:
+            r = cpp_trace.capture_cpp('#include <cstdio>\n#include <cstdlib>\nint main() {\n    const char* s = getenv("CODEVIZ_TURNSTILE_SECRET");\n'
+                                      '    printf("%s\\n", s ? s : "none");\n}\n', timeout=10, max_events=200)
+            self.assertIn("none", r.get("stdout", "") + stdout_of(r))
+
     def test_counting_runs_are_sandboxed_too(self):
         r = trace_capture.count(f"open({str(self.outside)!r}, 'w').write('x')\n", timeout=5)
         self.assertEqual(r["status"], "error")
@@ -86,6 +107,15 @@ class Sandboxed(unittest.TestCase):
         self.assertIn("read 0", out)
         self.assertIn("write 0", out)
         self.assertFalse(self.outside.exists())
+
+    @unittest.skipUnless(HAVE_CPP and sandbox.blocks_namespaces(sandbox.bwrap_path() or "bwrap"), "needs g++, gdb, bwrap 0.8")
+    def test_cpp_program_cannot_make_namespaces_of_its_own(self):
+        src = ("#include <cstdio>\nextern \"C\" int unshare(int);\n"
+               "int main() {\n    printf(\"user %d\\n\", unshare(0x10000000));\n    printf(\"net %d\\n\", unshare(0x40000000));\n    return 0;\n}\n")
+        r = cpp_trace.capture_cpp(src, timeout=10, max_events=2000)
+        out = r.get("stdout", "") + stdout_of(r)
+        self.assertIn("user -1", out)
+        self.assertIn("net -1", out)
 
     @unittest.skipUnless(HAVE_CPP, "needs g++ and gdb")
     def test_the_compiler_cannot_include_a_secret_file(self):

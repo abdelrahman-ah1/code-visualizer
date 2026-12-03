@@ -145,6 +145,46 @@ def tool_version(cmd, env=None):
     return _versions[key]
 
 
+_worker_codes = {}
+_worker_code_lock = threading.Lock()
+
+
+def worker_code(gdb_path, gdb_env):
+    """cpp_gdb_worker.py compiled by gdb's own Python (marshal, the format of .pyc files), or None when that fails. gdb
+    compiled the recorder's 1,700 lines on every run: about 20 ms, a seventh of a short run. It is compiled once per
+    recorder version and gdb (whose Python may not be the server's), beside the builds."""
+    try:
+        source = WORKER.read_bytes()
+    except OSError:
+        return None
+    version = tool_version(gdb_path, gdb_env)
+    key = hashlib.sha256(source + b"\0" + str(gdb_path).encode() + b"\0" + version.encode()).hexdigest()[:24]
+    with _worker_code_lock:
+        known = _worker_codes.get(key)
+        if known is not None and known.exists():
+            return known
+        folder = build_cache_dir()
+        if folder is None:
+            folder = Path(tempfile.gettempdir()) / ("codeviz-gdb-code-%d" % os.getuid())
+        target = folder / ("gdb-worker-%s.marshal" % key)
+        if not target.exists():
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                tmp = folder / ("gdb-worker-%s.%d.tmp" % (key, os.getpid()))
+                script = ("python import marshal; code = compile(open(%r, 'rb').read(), %r, 'exec'); "
+                          "open(%r, 'wb').write(marshal.dumps(code))" % (str(WORKER), str(WORKER), str(tmp)))
+                code, timed_out, _ = run_limited([gdb_path, "-nx", "-batch", "-q", "-ex", script], folder, 30, gdb_env,
+                                                 cpu=35, writable=[folder], readable=[WORKER])
+                if code != 0 or timed_out or not tmp.exists() or tmp.stat().st_size == 0:
+                    tmp.unlink(missing_ok=True)
+                    return None
+                os.replace(tmp, target)
+            except OSError:
+                return None
+        _worker_codes[key] = target
+        return target
+
+
 def tool_version_uncached(cmd, env=None):
     """First version number printed by `cmd --version`. Runs with the same guards as a real run: its own process group
     (so a timeout kills everything it started), a file-size cap and a throwaway working folder. Without them a broken
@@ -254,6 +294,16 @@ def leaf_pids(pid):
     if not kids:
         return []
     return [leaf for kid in kids for leaf in (leaf_pids(kid) or [kid])]
+
+
+class AnyEvent:
+    """Set as soon as any of the given threading.Events is set (None entries are ignored): the `cancel` run_limited and
+    build take, when a run may be stopped for more than one reason."""
+    def __init__(self, *events):
+        self.events = [e for e in events if e is not None]
+
+    def is_set(self):
+        return any(e.is_set() for e in self.events)
 
 
 def run_limited(cmd, cwd, timeout, env, stdin=None, stdout=None, stderr=None, watch=None, cpu=None, address_space=None, cancel=None,
@@ -442,14 +492,20 @@ STD_FLAGS = ["-std=c++17", "-g", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIO
 # that folder, so the debug information names its main.cpp, and gdb (which matches the user's file by that path) sees
 # the same file in every run that reuses it. Runs never write there: input, output and the recording stay in each run's
 # own temporary folder (a coverage build's counters too, through GCOV_PREFIX). One lock file per kind of build makes two
-# runs of the same program wait for one compile instead of racing. The oldest folders are removed beyond BUILD_CACHE_MAX.
+# runs of the same program wait for one compile instead of racing. The oldest folders are removed beyond BUILD_CACHE_MAX,
+# and any folder not used for BUILD_CACHE_HOURS (CODEVIZ_BUILD_CACHE_HOURS, 24): each holds a program's source, and the
+# privacy page (backend/pages/privacy.html) promises it is gone after a day without use.
 # CODEVIZ_BUILD_CACHE picks the folder; CODEVIZ_BUILD_CACHE=off compiles every time, as before.
 BUILD_CACHE_MAX = 64
+BUILD_CACHE_HOURS = float(os.environ.get("CODEVIZ_BUILD_CACHE_HOURS") or 24)
+_last_sweep = [0.0]
 # The traced build is linked statically: gdb then has no shared libraries to load and follow while the program starts
 # (the dynamic loader, libc, libstdc++, libm), which took about 115 ms of every traced run. The program's own debug
-# information is the same; the libraries' code inside it has none, as before.
+# information is the same; the libraries' code inside it has none, as before. gold links it about 70 ms faster than
+# the default linker (a new program's build is on the path to its first step); without gold the default one is used.
+LINK_FLAGS = ["-fuse-ld=gold"] if shutil.which("ld.gold") else []
 BUILD_FLAGS = {
-    "trace": ["-O0", "-fno-inline", "-static", "-include", "prelude.h"],
+    "trace": ["-O0", "-fno-inline", "-static", *LINK_FLAGS, "-include", "prelude.h"],
     "san": ["-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=address", "-fno-inline", "-include", "prelude.h"],
     "count": ["-O0", "-fno-inline", "--coverage"],
 }
@@ -463,13 +519,16 @@ def build_cache_dir():
 
 
 def _evict(cache, keep):
+    _last_sweep[0] = time.monotonic()
     try:
-        entries = sorted((e for e in cache.iterdir() if e.is_dir() and e.name != keep and not e.name.startswith("pch-")),
-                         key=lambda e: e.stat().st_mtime)
+        entries = sorted(((e.stat().st_mtime, e) for e in cache.iterdir()
+                          if e.is_dir() and e.name != keep and not e.name.startswith("pch-")), key=lambda x: x[0])
     except OSError:
         return
-    for old in entries[:max(0, len(entries) + 1 - BUILD_CACHE_MAX)]:
-        shutil.rmtree(old, ignore_errors=True)
+    unused = time.time() - BUILD_CACHE_HOURS * 3600
+    old = [e for used, e in entries if used < unused]
+    for folder in old + [e for _, e in entries[:max(0, len(entries) + 1 - BUILD_CACHE_MAX)]]:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # Precompiled <bits/stdc++.h>. It pulls in the whole standard library, and compiling it takes about a second, every time
@@ -493,14 +552,14 @@ PCH_FILE_BYTES = 1024 ** 3    # a precompiled <bits/stdc++.h> is about 100-250 M
 
 def pch_flags(kind):
     """The flags a precompiled header must share with the builds that use it: everything but the -include of prelude.h
-    and -static (a link option: the header is the same with or without it)."""
+    and the link options (-static, -fuse-ld: the header is the same with or without them)."""
     flags, out, skip = [*STD_FLAGS, *BUILD_FLAGS[kind]], [], False
     for f in flags:
         if skip:
             skip = False
         elif f == "-include":
             skip = True
-        elif f != "-static":
+        elif f != "-static" and not f.startswith("-fuse-ld="):
             out.append(f)
     return out
 
@@ -566,6 +625,8 @@ def build(gpp, source, kind, env, scratch, cancel=None):
         try:
             folder.mkdir(parents=True, exist_ok=True)
             os.utime(folder)                                  # recently used: kept by _evict
+            if time.monotonic() - _last_sweep[0] > 60:        # builds unused for a day go even when nothing new is built
+                _evict(cache, key)
         except OSError:
             folder = scratch
     if folder != scratch:
@@ -594,9 +655,23 @@ def build(gpp, source, kind, env, scratch, cancel=None):
         return result
 
 
+def _write_same(path, text):
+    """Write `text` to `path` unless it holds exactly that already, by replacing the file whole. The traced build and the
+    memory check's build of one program run at the same time in the same folder; rewriting the file in place could let
+    one compiler read it half-written."""
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return
+    except (OSError, UnicodeDecodeError):
+        pass
+    tmp = path.with_name(".%s.%d.%d.tmp" % (path.name, os.getpid(), threading.get_ident()))
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def _compile(gpp, source, kind, flags, folder, env, cached, cancel=None, pch=None):
-    (folder / SOURCE_NAME).write_text(source, encoding="utf-8")
-    (folder / "prelude.h").write_text(PRELUDE, encoding="utf-8")
+    _write_same(folder / SOURCE_NAME, source)
+    _write_same(folder / "prelude.h", PRELUDE)
     exe, log_path = folder / (kind + ".exe"), folder / (kind + ".log")
     with open(log_path, "wb") as log:
         code, timed_out, reason = run_limited([gpp, *flags, SOURCE_NAME, "-o", exe.name], folder, COMPILE_TIMEOUT, env,
@@ -695,10 +770,22 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         root = Path(folder)
         (root / "stdin.txt").write_text(stdin, encoding="utf-8")
 
+        # The memory check (a second build, with the sanitizers, run natively) starts at once, beside the traced build:
+        # it needs nothing from it. It used to wait for the traced build, so a new program waited for two compiles.
+        check, stop_check = {}, threading.Event()
+        checker = threading.Thread(target=sanitizer_check, args=(gpp, root, source, timeout, env, check, AnyEvent(cancel, stop_check)),
+                                   daemon=True)
+        checker.start()
+
+        def give_up_check():
+            stop_check.set()
+            checker.join(timeout=COMPILE_TIMEOUT + 2)
+
         # 1. compile for tracing (or reuse an identical earlier build)
         t0 = time.perf_counter()
         built = build(gpp, source, "trace", env, root, cancel)
         if cancel is not None and cancel.is_set():
+            give_up_check()
             result.update(events=[], status="worker_error", complete=False, error={"type": "Cancelled"})
             return result
         code, timed_out, log_text = built["code"], built["timed_out"], built["log"]
@@ -712,6 +799,7 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         if timed_out:
             diags.append(diag("compiler", "error", "compile-timeout", None, "The compiler took longer than %d seconds." % COMPILE_TIMEOUT))
         if built["exe"] is None:
+            give_up_check()                          # the program does not compile: nothing to check
             errors = [d for d in diags if d["severity"] == "error"]
             if not errors:
                 errors = [diag("compiler", "error", "compile-error", None, (log_text.strip().splitlines() or ["The compiler failed."])[-1][:300])]
@@ -734,16 +822,19 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         if starts is not None:
             (root / "stmt_starts.json").write_text(json.dumps(starts), encoding="utf-8")
 
-        # 2+3. trace under gdb and, in parallel, the sanitizer check run
-        check = {}
-        checker = threading.Thread(target=sanitizer_check, args=(gpp, root, source, timeout, env, check, cancel), daemon=True)
-        checker.start()
+        # 2+3. trace under gdb, while the memory check goes on
         t1 = time.perf_counter()
         gdb_cmd = [gdb_path, "-nx", "-batch", "-q"]
         data_dir = os.environ.get("CODEVIZ_GDB_DATA")
         if data_dir:
             gdb_cmd += ["--data-directory", data_dir]
-        gdb_cmd += ["-x", str(WORKER), str(built["exe"])]
+        code = worker_code(gdb_path, gdb_env)
+        if code is not None:   # the recorder compiled once (worker_code); else gdb compiles the file itself, as before
+            gdb_cmd += ["-ex", "python import marshal; exec(marshal.load(open(%r, 'rb')), {'__name__': '__main__', '__file__': %r})"
+                        % (str(code), str(WORKER))]
+        else:
+            gdb_cmd += ["-x", str(WORKER)]
+        gdb_cmd.append(str(built["exe"]))
         gdb_env["CODEVIZ_DIR"] = str(root)
         stdout_file = root / "stdout.txt"
         events_file = root / "events.jsonl"
@@ -774,7 +865,7 @@ def capture_cpp(source, stdin="", timeout=5.0, max_events=500, max_output=8192, 
         with open(root / "gdb.log", "wb") as log:
             gcode, timed_out, reason = run_limited(gdb_cmd, trace_cwd, timeout, gdb_env, stdout=log, stderr=log, watch=watch,
                                                    cpu=timeout + 5, address_space=6 * 1024 ** 3, cancel=cancel,
-                                                   writable=[root], readable=[WORKER, built["folder"]])
+                                                   writable=[root], readable=[WORKER, built["folder"], *([code] if code else [])])
         if reason == "cancelled":                  # nobody is waiting for this recording any more: stop the memory check too
             checker.join(timeout=COMPILE_TIMEOUT + 2)
             result.update(events=[], status="worker_error", complete=False, error={"type": "Cancelled"})

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import type { Trace } from '../types';
 import { usePlayback } from '../usePlayback';
@@ -98,10 +98,11 @@ export function Replay({ simple = false, trace, breakpoints, onToggleBreakpoint,
   useEffect(() => trackFocusSource(window), []);
   const prevEvent = p.index > 0 ? trace.events[p.index - 1] : undefined;
   const summary = useMemo(() => (event ? describeStep(prevEvent, event, nullWord, lines, simple) : null), [prevEvent, event, nullWord, lines, simple]);
-  // UI step 1: keyboard shortcuts. Re-bound on each render, so the handler always sees the current step.
+  // UI step 1: keyboard shortcuts. Re-bound on each render, so the handler always sees the current step; bound before
+  // the browser paints (layout effect), so a key pressed as soon as a step is on screen is never missed.
   const [help, setHelp] = useState(false);
   const [hoverNames, setHoverNames] = useState<string[]>([]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const a = shortcutFor(e), n = trace.events.length, go = (i: number | undefined) => { if (i !== undefined) p.seek(i); };
       if (!a) return;

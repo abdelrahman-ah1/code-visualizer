@@ -72,6 +72,20 @@ class Memory(unittest.TestCase):
     def test_off(self):
         self.assertFalse(RunCache(0).on)
 
+    def test_answers_expire_after_a_day(self):
+        # The privacy page says a recording stays in memory for at most a day.
+        now = [1000.0]
+        cache = RunCache(10_000, max_age=24 * 3600, clock=lambda: now[0])
+        cache.put("used", b"x" * 100)
+        cache.put("idle", b"y" * 100)
+        now[0] += 23 * 3600
+        self.assertIsNotNone(cache.get("used"))          # using an answer does not make it live longer
+        now[0] += 3600
+        self.assertIsNone(cache.get("used"))
+        self.assertEqual((cache.status()["entries"], cache.size), (0, 0))   # and the idle one was swept with it
+        cache.put("used", b"x" * 100)                    # the next run of it is kept again
+        self.assertIsNotNone(cache.get("used"))
+
     def test_answers_are_kept_compressed(self):
         text = json.dumps({"events": [{"line": i % 5, "locals": {"i": i % 5}} for i in range(2000)]})
         self.assertLess(len(pack(text)), len(text) / 20)

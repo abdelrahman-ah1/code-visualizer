@@ -30,7 +30,7 @@ function loadReplay(): Promise<ReplayModule> {
 const VIEWER_FAILED = 'Could not load the viewer. Check your connection and reload the page.';
 
 // The editor draft survives a page refresh. It stays in this browser (localStorage), is never
-// sent anywhere except to the local backend when you press Run, and is not part of exports.
+// sent anywhere except to the backend when you press Run, and is not part of exports.
 // Stands in for the recording text when it arrived pooled (the parsed trace is kept; plain 1.0 text is rebuilt on save).
 const REBUILD_ON_SAVE = '\u0000pooled';
 const DRAFT_KEY = 'codeviz.draft.v1';
@@ -84,11 +84,13 @@ export function App() {
     return () => window.cancelIdleCallback(handle);
   }, [start.trace]);
 
-  // While the reader has not picked a theme, follow the system when it changes (for example at sunset).
+  // While the reader has not picked a theme, follow the system when it changes (for example at sunset). It is read
+  // again once the listener is on, in case the system changed between the first render and this effect.
   useEffect(() => {
     if (storedTheme() !== null || typeof matchMedia !== 'function') return;
     const mq = matchMedia('(prefers-color-scheme: light)'), follow = () => { if (storedTheme() === null) setDark(!mq.matches); };
     mq.addEventListener('change', follow);
+    follow();
     return () => mq.removeEventListener('change', follow);
   }, []);
   useEffect(() => {

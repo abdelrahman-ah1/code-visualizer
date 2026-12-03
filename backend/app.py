@@ -15,6 +15,8 @@ import base64
 import gzip
 import hashlib
 import hmac
+import html
+import ipaddress
 import json
 import logging
 import os
@@ -31,7 +33,7 @@ from fastapi import FastAPI, Request
 from starlette.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
@@ -41,9 +43,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from trace_capture import capture, count, keep_warm  # noqa: E402  (needs ROOT on sys.path first)
 from cpp_trace import NATIVE_WINDOWS, capture_cpp, count_cpp, find_gcov, find_tools, tool_version, warm_precompiled_headers  # noqa: E402
+import cpp_trace  # noqa: E402
 import sandbox  # noqa: E402
 import trace_pool  # noqa: E402
 from backend.run_cache import KEPT_STATUSES, RunCache, pack, status_of, unstable  # noqa: E402
+from backend import ops  # noqa: E402
 
 # Where the example programs live. Each .py file is one example.
 EXAMPLE_DIRS = [ROOT / "fixtures", ROOT / "frontend" / "programs", ROOT / "backend" / "examples"]
@@ -73,6 +77,45 @@ STATIC_DIR = Path(os.environ.get("CODEVIZ_STATIC") or ROOT / "frontend" / "dist"
 # Memory for the repeat-run cache (backend/run_cache.py), in MB. On by default in public mode only: a local program may
 # read your own files, which can change between two runs of the same source.
 CACHE_MB = float(os.environ.get("CODEVIZ_CACHE_MB") or (64 if PUBLIC else 0))
+CACHE_HOURS = float(os.environ.get("CODEVIZ_CACHE_HOURS") or 24)
+
+
+def setting_on(name, default=False):
+    value = (os.environ.get(name) or "").strip().lower()
+    return value in ("1", "true", "yes", "on") if value else default
+
+
+# Public only: the visitor's address, for the per-address limits. By default the connection's own address (or, with
+# uvicorn's --proxy-headers, X-Forwarded-For from a proxy in FORWARDED_ALLOW_IPS). Behind Cloudflare, name the header it
+# sets (CODEVIZ_CLIENT_IP_HEADER=CF-Connecting-IP): it is believed only on connections from CODEVIZ_TRUSTED_PROXIES (the
+# local proxy that Cloudflare's tunnel talks to), so a visitor cannot pick an address by sending the header. IPv6
+# addresses count by their /64 network, which one home or phone usually gets whole.
+CLIENT_IP_HEADER = os.environ.get("CODEVIZ_CLIENT_IP_HEADER", "").strip().lower()
+TRUSTED_PROXIES = [ipaddress.ip_network(p.strip(), strict=False)
+                   for p in (os.environ.get("CODEVIZ_TRUSTED_PROXIES") or "127.0.0.1,::1").split(",") if p.strip()]
+# Visitors reach this server over HTTPS through a proxy that ends TLS (Cloudflare): cookies get Secure, and answers ask
+# browsers to keep using HTTPS (HSTS).
+HTTPS = setting_on("CODEVIZ_HTTPS")
+# Public only, optional: Cloudflare Turnstile. With both keys set, a browser gets its visitor cookie only after an
+# invisible check (POST /api/visitor), and runs without a valid cookie are refused, so a script cannot become a new
+# visitor, with fresh limits, on every request. The secret belongs in the server's environment file, never in the repo.
+TURNSTILE_SITE_KEY = os.environ.get("CODEVIZ_TURNSTILE_SITE_KEY", "").strip()
+TURNSTILE_SECRET = os.environ.get("CODEVIZ_TURNSTILE_SECRET", "").strip()
+TURNSTILE = PUBLIC and bool(TURNSTILE_SITE_KEY) and bool(TURNSTILE_SECRET)
+TURNSTILE_VERIFY_URL = os.environ.get("CODEVIZ_TURNSTILE_VERIFY_URL") or "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+CHECKS_PER_ADDRESS_MINUTE = int(os.environ.get("CODEVIZ_CHECKS_PER_ADDRESS_MINUTE") or 120)
+# How long a visitor cookie lasts: a week when it proves a passed check, a year when it only tells browsers apart.
+VISITOR_DAYS = float(os.environ.get("CODEVIZ_VISITOR_DAYS") or (7 if TURNSTILE else 365))
+# Monitoring: GET /api/metrics answers only with "Authorization: Bearer <this>"; without it the endpoint does not exist.
+METRICS_TOKEN = os.environ.get("CODEVIZ_METRICS_TOKEN", "").strip()
+# The overload switch (backend/ops.py, Pause): a file naming the languages to pause. Unset: no switch.
+PAUSE = ops.Pause(os.environ.get("CODEVIZ_PAUSE_FILE", "").strip())
+# One log line per answer: endpoint, language, status, times and size, never code, input or addresses. On in public mode.
+RUN_LOG = setting_on("CODEVIZ_RUN_LOG", PUBLIC)
+# Named on the terms and privacy pages (public mode).
+CONTACT = os.environ.get("CODEVIZ_CONTACT", "").strip()
+# Optional error reports to Sentry, scrubbed of anything a visitor sent (backend/ops.py, scrub_event).
+SENTRY_DSN = os.environ.get("CODEVIZ_SENTRY_DSN", "").strip()
 
 
 log = logging.getLogger("codeviz.backend")
@@ -136,6 +179,9 @@ WARM_WORKERS = int(os.environ.get("CODEVIZ_WARM_WORKERS") or (2 if PUBLIC else 0
 
 @asynccontextmanager
 async def lifespan(_app):
+    if RUN_LOG:
+        ops.start_run_log()
+    ops.start_error_reports(SENTRY_DSN, os.environ.get("CODEVIZ_ENVIRONMENT") or ("production" if PUBLIC else "local"))
     if WARM_AT_START:
         threading.Thread(target=warm_precompiled_headers, name="codeviz-warm", daemon=True).start()
     if PUBLIC:
@@ -143,6 +189,14 @@ async def lifespan(_app):
         if not sandbox.works() or sandbox.mode() == "off":
             raise RuntimeError("CODEVIZ_PUBLIC=1 needs a working sandbox, and bubblewrap cannot start one here "
                                "(see backend/README.md, Deploying). The server will not start without it.")
+        if bool(TURNSTILE_SITE_KEY) != bool(TURNSTILE_SECRET):
+            raise RuntimeError("Set both CODEVIZ_TURNSTILE_SITE_KEY and CODEVIZ_TURNSTILE_SECRET to turn on the visitor "
+                               "check, or neither.")
+        if sandbox.status()["nested_namespaces"] != "blocked":
+            log.warning("This bubblewrap cannot stop runs from making namespaces of their own (it needs version 0.8 or "
+                        "later); runs are sandboxed without that guard.")
+        if not CONTACT:
+            log.warning("CODEVIZ_CONTACT is not set: the terms and privacy pages show no contact address.")
         os.environ["CODEVIZ_SANDBOX"] = "on"     # and if it stops working later, runs are refused, never unsandboxed
         _app.state.token = None
         keep_warm(WARM_WORKERS)
@@ -171,7 +225,9 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
 
 def fail(status, code, message):
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+    response = JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+    response.codeviz_code = code          # for the run log and /api/metrics
+    return response
 
 
 def same_origin(request: Request, origin: str):
@@ -233,8 +289,32 @@ class Guard:
         await self.app(scope, receive, send)
 
 
+def content_security_policy():
+    """Public mode: the page and everything it loads come from this server, except Cloudflare's Turnstile check when it
+    is on. No other site may frame the page. Styles may be inline (React and the editor set them)."""
+    turnstile = "https://challenges.cloudflare.com" if TURNSTILE else ""
+    return "; ".join([
+        "default-src 'self'",
+        f"script-src 'self' {turnstile}".strip(),
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        f"frame-src {turnstile or chr(39) + 'none' + chr(39)}",
+        "worker-src 'self' blob:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ])
+
+
 SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"),
-                    (b"x-frame-options", b"DENY"), (b"content-security-policy", b"frame-ancestors 'none'")]
+                    (b"x-frame-options", b"DENY"), (b"content-security-policy", content_security_policy().encode()),
+                    (b"cross-origin-opener-policy", b"same-origin"),
+                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()")]
+if HTTPS:
+    SECURITY_HEADERS.append((b"strict-transport-security", b"max-age=15552000"))
 
 
 def with_security_headers(send):
@@ -245,17 +325,33 @@ def with_security_headers(send):
     return wrapped
 
 
-def visitor_signature(ident):
-    return base64.urlsafe_b64encode(hmac.new(VISITOR_SECRET, ident.encode(), hashlib.sha256).digest()[:18]).decode()
+def visitor_signature(body):
+    return base64.urlsafe_b64encode(hmac.new(VISITOR_SECRET, body.encode(), hashlib.sha256).digest()[:18]).decode()
+
+
+def visitor_cookie(request: Request):
+    """(a new visitor id, the Set-Cookie value naming it): the id, when it was made, and their signature."""
+    ident = secrets.token_urlsafe(16)
+    body = f"{ident}.{int(time.time()):x}"
+    secure = HTTPS or request.scope.get("scheme") == "https"
+    return ident, (f"{VISITOR_COOKIE}={body}.{visitor_signature(body)}; Path=/api; Max-Age={int(VISITOR_DAYS * 86400)}; "
+                   f"HttpOnly; SameSite=Lax" + ("; Secure" if secure else ""))
 
 
 def visitor_from(cookie):
-    """The visitor id in a cookie value made by with_visitor, or None (no cookie, a forged one, or one signed with
-    another secret, for example before a restart)."""
-    ident, _, signature = (cookie or "").partition(".")
-    if ident and signature and hmac.compare_digest(signature.encode(), visitor_signature(ident).encode()):
-        return ident
-    return None
+    """The visitor id in a cookie value made by visitor_cookie, or None: no cookie, a forged or expired one, or one
+    signed with another secret (for example before a restart)."""
+    parts = (cookie or "").split(".")
+    if len(parts) != 3 or not all(parts):
+        return None
+    ident, made, signature = parts
+    if not hmac.compare_digest(signature.encode(), visitor_signature(f"{ident}.{made}").encode()):
+        return None
+    try:
+        age = time.time() - int(made, 16)
+    except ValueError:
+        return None
+    return ident if -300 < age < VISITOR_DAYS * 86400 else None
 
 
 def with_visitor(request: Request, send):
@@ -263,15 +359,14 @@ def with_visitor(request: Request, send):
     one. A valid cookie names the visitor. Without one (a first visit, an old or forged cookie, or a client that drops
     cookies) a new anonymous id is made and set on the answer; such a client is a new visitor each time, so it is the
     per-address limits that bound it. The page asks /api/health when it opens, so a browser has its cookie before
-    its first run."""
+    its first run. With Turnstile on, only a passed check gives a cookie (/api/visitor), and runs without one are
+    refused (admit)."""
     ident = visitor_from(request.cookies.get(VISITOR_COOKIE))
-    if ident is not None:
-        request.state.visitor = ident
-        return send
-    ident = secrets.token_urlsafe(16)
     request.state.visitor = ident
-    cookie = (f"{VISITOR_COOKIE}={ident}.{visitor_signature(ident)}; Path=/api; Max-Age=31536000; HttpOnly; SameSite=Lax"
-              + ("; Secure" if request.scope.get("scheme") == "https" else ""))
+    if ident is not None or TURNSTILE:
+        return send
+    ident, cookie = visitor_cookie(request)
+    request.state.visitor = ident
 
     async def wrapped(message):
         if message["type"] == "http.response.start":
@@ -344,9 +439,13 @@ def cpp_status():
 
 
 @app.get("/api/health")
-def health():
+def health(request: Request):
+    """visitor_check: the Turnstile site key when runs need a passed check first; visitor: whether this browser has a
+    valid visitor cookie; paused: languages switched off for now (CODEVIZ_PAUSE_FILE)."""
     return {"status": "ok", "python": sys.version.split()[0], "max_concurrent_runs": MAX_CONCURRENT_RUNS, "cpp": cpp_status(),
-            "public": PUBLIC, "sandbox": sandbox.status(), "cache": _cache.status(), "warm_workers": WARM_WORKERS}
+            "public": PUBLIC, "sandbox": sandbox.status(), "cache": _cache.status(), "warm_workers": WARM_WORKERS,
+            "paused": sorted(PAUSE.now()[0]), "visitor_check": {"turnstile": TURNSTILE_SITE_KEY} if TURNSTILE else None,
+            "visitor": getattr(request.state, "visitor", None) is not None}
 
 
 def title_of(stem: str) -> str:
@@ -428,8 +527,28 @@ class Visitors:
 _visitors = Visitors()
 
 
+def peer_address(request: Request):
+    """The visitor's own address: the connection's, or the header CODEVIZ_CLIENT_IP_HEADER names when the connection
+    comes from a trusted proxy."""
+    peer = request.client.host if request.client else "unknown"
+    if CLIENT_IP_HEADER:
+        try:
+            trusted = any(ipaddress.ip_address(peer) in network for network in TRUSTED_PROXIES)
+            if trusted:
+                return str(ipaddress.ip_address((request.headers.get(CLIENT_IP_HEADER) or "").strip()))
+        except ValueError:
+            pass
+    return peer
+
+
 def client_of(request: Request):
-    return request.client.host if request.client else "unknown"
+    """The address the per-address limits count: the visitor's address, or its /64 network for IPv6."""
+    address = peer_address(request)
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False)) if ip.version == 6 else address
 
 
 def visitor_of(request: Request):
@@ -437,13 +556,19 @@ def visitor_of(request: Request):
     return getattr(request.state, "visitor", None) or "address:" + client_of(request)
 
 
-def admit(request: Request):
-    """None when this request may go on (call leave afterwards), else the error response: runs switched off, or (public
-    mode) the visitor's or the network's limits reached. An answer from the repeat-run cache counts against the visitor's
-    limits too, though it needs no slot."""
+def admit(request: Request, language):
+    """None when this request may go on (call leave afterwards), else the error response: runs switched off, this
+    language paused (CODEVIZ_PAUSE_FILE), or (public mode) no passed visitor check when one is required, or the visitor's
+    or the network's limits reached. An answer from the repeat-run cache counts against the visitor's limits too,
+    though it needs no slot."""
     if sandbox.refused():
         return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
+    paused = PAUSE.refusal(language)
+    if paused:
+        return fail(503, "language_off", paused)
     if PUBLIC:
+        if TURNSTILE and getattr(request.state, "visitor", None) is None:
+            return fail(403, "visitor_check", "This browser has not passed the visitor check yet. Reload the page, then run again.")
         return _visitors.admit(visitor_of(request), client_of(request))
     return None
 
@@ -456,15 +581,22 @@ def leave(request: Request):
 async def wait_for_slot(request: Request):
     """Take one of the server's run slots: None when taken (release _slots afterwards), else the error response. Local
     mode: a free slot or 429 at once. Public mode: a wait of up to QUEUE_SECONDS, given up when the browser leaves."""
+    if _slots.acquire(blocking=False):
+        return None
     deadline = time.monotonic() + QUEUE_SECONDS
-    while not _slots.acquire(blocking=False):
-        if time.monotonic() >= deadline or await request.is_disconnected():
-            return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
-        await asyncio.sleep(0.1)
+    _metrics.change(waiting=1)
+    try:
+        while not _slots.acquire(blocking=False):
+            if time.monotonic() >= deadline or await request.is_disconnected():
+                return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
+            await asyncio.sleep(0.1)
+    finally:
+        _metrics.change(waiting=-1)
     return None
 
 
-_cache = RunCache(CACHE_MB * 1024 * 1024)
+_cache = RunCache(CACHE_MB * 1024 * 1024, CACHE_HOURS * 3600)
+_metrics = ops.Metrics()
 
 
 def cache_key(endpoint, language, source, *rest):
@@ -486,10 +618,25 @@ def packed_response(request: Request, packed, timing, hit):
     return Response(gzip.decompress(packed), media_type="application/json", headers=headers)
 
 
-async def answer(request: Request, key, run):
+async def answer(request: Request, key, run, endpoint, language):
     """Run a program once and answer, through the repeat-run cache when `key` is not None. `run()` returns an error
-    response, or (the run's status, the answer's JSON text, a Server-Timing value or None)."""
-    refused = admit(request)
+    response, or (the run's status, the answer's JSON text, a Server-Timing value or None). Every answer is counted for
+    /api/metrics and, with the run log on, logged in one line (never the code, the input or the visitor's address)."""
+    started = time.perf_counter()
+    note = {"cache": "off" if key is None else "-", "status": None, "queue": None, "run": None}   # "-": refused first
+    response = await answer_once(request, key, run, language, note)
+    status = note["status"] or getattr(response, "codeviz_code", None) or f"http_{response.status_code}"
+    _metrics.answered(endpoint, language, note["cache"], status, note["run"], note["queue"])
+    if RUN_LOG:
+        ms = lambda s: "-" if s is None else f"{s * 1000:.0f}"
+        ops.run_log.info("%s %s status=%s cache=%s queue_ms=%s run_ms=%s total_ms=%s bytes=%d", endpoint, language, status,
+                         note["cache"], ms(note["queue"]), ms(note["run"]), ms(time.perf_counter() - started),
+                         len(getattr(response, "body", b"") or b""))
+    return response
+
+
+async def answer_once(request: Request, key, run, language, note):
+    refused = admit(request, language)
     if refused is not None:
         return refused
     try:
@@ -497,21 +644,30 @@ async def answer(request: Request, key, run):
         while key is not None:
             packed = _cache.get(key)
             if packed is not None:
+                note["cache"] = "hit"
                 return packed_response(request, packed, "cache;desc=hit", hit=True)
+            note["cache"] = "miss"
             done = await _cache.lead_or_wait(key)        # an identical run already going: wait for it, then look again
             if done is not None:
                 break
         try:
+            waited = time.perf_counter()
             refused = await wait_for_slot(request)
+            note["queue"] = time.perf_counter() - waited
             if refused is not None:
                 return refused
+            _metrics.change(running=1)
+            ran = time.perf_counter()
             try:
                 result = await run()
             finally:
                 _slots.release()
+                _metrics.change(running=-1)
+            note["run"] = time.perf_counter() - ran
             if isinstance(result, Response):
                 return result
             status, body, timing = result
+            note["status"] = status or "unknown"
             if done is None:
                 headers = {"Cache-Control": "no-store", **({"Server-Timing": timing} if timing else {})}
                 return Response(body, media_type="application/json", headers=headers)
@@ -547,13 +703,18 @@ async def run_cancellable(request: Request, work):
 
 
 COMPARE_BELOW = 2_000_000
+ALWAYS_COMPARE_BELOW = 64_000
 
 
 def smaller_python(compact):
     """The Python recorder writes the compact form while it runs. For a run whose visible state is a few numbers there is
-    nothing to share and the compact form is no smaller, so send the plain one then. Only compact texts under 2 MB are
-    compared (rebuilding the plain form costs about 10 ms per MB); a larger one has state to share and wins."""
+    nothing to share and the compact form is no smaller, so send the plain one then. Rebuilding the plain form to compare
+    costs about 10 ms per MB of it (35 ms for the 1,806-step loop example), so it is done only when the answer is in
+    doubt: a small text, or a run without heap objects (only frames to share, and those change at every step). A run with
+    heap objects shares them between steps, and its compact form was the shorter one in every example (2-6 times)."""
     if len(compact) >= COMPARE_BELOW:
+        return compact
+    if len(compact) >= ALWAYS_COMPARE_BELOW and '"node_pool":[]' not in compact:   # quotes inside strings are escaped
         return compact
     try:
         plain = json.dumps(trace_pool.decode(json.loads(compact)), ensure_ascii=True, allow_nan=False, separators=(",", ":"))
@@ -605,7 +766,7 @@ async def trace(req: TraceRequest, request: Request):
         return status, body, f"capture;dur={(captured - started) * 1000:.1f}, encode;dur={(encoded - captured) * 1000:.1f}"
 
     return await answer(request, cache_key("trace", req.language, req.source, req.stdin, timeout, req.max_events, req.pooled,
-                                           req.start_line), run)
+                                           req.start_line), run, "trace", req.language)
 
 
 @app.post("/api/count")
@@ -629,7 +790,80 @@ async def count_run(req: CountRequest, request: Request):
             return fail(500, "counter_failed", f"The counter failed unexpectedly ({type(exc).__name__}). The server is still running; try again.")
         return result.get("status"), json.dumps(result, ensure_ascii=True, allow_nan=False), None
 
-    return await answer(request, cache_key("count", req.language, req.source, req.stdin, req.timeout, req.max_lines), run)
+    return await answer(request, cache_key("count", req.language, req.source, req.stdin, req.timeout, req.max_lines), run,
+                        "count", req.language)
+
+
+class VisitorRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=4096)
+
+
+_checks = ops.PerMinute(CHECKS_PER_ADDRESS_MINUTE)
+
+
+@app.post("/api/visitor")
+async def visitor_check(req: VisitorRequest, request: Request):
+    """Public mode with Turnstile on: ask Cloudflare whether the browser's token is a passed check, and if so give the
+    browser its visitor cookie, which runs then need."""
+    if not TURNSTILE:
+        return fail(404, "no_visitor_check", "This server has no visitor check.")
+    if not _checks.allow(client_of(request)):
+        _metrics.checked("rate_limited")
+        return fail(429, "rate_limited", "Too many browser checks came from your network in the last minute. Wait a moment, then reload the page.")
+    try:
+        passed = await run_in_threadpool(ops.verify_turnstile, TURNSTILE_VERIFY_URL, TURNSTILE_SECRET, req.token, peer_address(request))
+    except (OSError, ValueError) as exc:
+        log.warning("Turnstile could not confirm a check (%s)", type(exc).__name__)
+        _metrics.checked("unconfirmed")
+        return fail(503, "visitor_check_unavailable", "The browser check could not be confirmed right now. Try again in a minute.")
+    _metrics.checked("passed" if passed else "failed")
+    if not passed:
+        return fail(403, "visitor_check_failed", "The browser check did not pass. Reload the page to try again.")
+    _, cookie = visitor_cookie(request)
+    return JSONResponse({"ok": True}, headers={"set-cookie": cookie, "cache-control": "no-store"})
+
+
+@app.get("/api/metrics")
+def metrics(request: Request):
+    """Counts for monitoring, in Prometheus' text format: runs by status, cache hits, refusals by reason, run and queue
+    times. It does not exist unless CODEVIZ_METRICS_TOKEN is set, and then needs "Authorization: Bearer <token>"."""
+    if not METRICS_TOKEN:
+        return fail(404, "not_found", "Not found.")
+    if not hmac.compare_digest((request.headers.get("authorization") or "").encode(), f"Bearer {METRICS_TOKEN}".encode()):
+        return fail(401, "bad_token", "Missing or wrong metrics token.")
+    cache = _cache.status()
+    text = _metrics.render([("codeviz_cache_entries", "Answers in the repeat-run cache.", cache["entries"]),
+                            ("codeviz_cache_bytes", "Memory the repeat-run cache uses, compressed.", cache["bytes"]),
+                            ("codeviz_run_slots", "Programs this server runs at once at most.", MAX_CONCURRENT_RUNS),
+                            ("codeviz_paused_languages", "Languages switched off by the overload switch.", len(PAUSE.now()[0])),
+                            ("codeviz_sandbox_active", "1 when runs are sandboxed.", int(sandbox.active()))])
+    return Response(text, media_type="text/plain; version=0.0.4; charset=utf-8", headers={"cache-control": "no-store"})
+
+
+PAGES_DIR = ROOT / "backend" / "pages"
+
+
+def policy_page(name):
+    text = (PAGES_DIR / f"{name}.html").read_text(encoding="utf-8")
+    contact = (f'<a href="mailto:{html.escape(CONTACT, quote=True)}">{html.escape(CONTACT)}</a>' if "@" in CONTACT
+               else html.escape(CONTACT) if CONTACT else "(no contact address has been set for this server yet)")
+    reports = ('<h2>Error reports</h2>\n<p>When the server itself fails, a report of where it failed (the server\'s own code, never your '
+               'program, its input or output, your address or your cookie) goes to Sentry, an error-tracking service, so that the problem '
+               'can be fixed. See <a href="https://sentry.io/privacy/">Sentry\'s privacy policy</a>.</p>\n') if SENTRY_DSN else ""
+    for key, value in (("contact", contact), ("cache_hours", f"{CACHE_HOURS:g}"), ("build_hours", f"{cpp_trace.BUILD_CACHE_HOURS:g}"),
+                       ("error_reports", reports)):
+        text = text.replace("{{" + key + "}}", value)
+    return HTMLResponse(text, headers={"cache-control": "no-cache"})
+
+
+if PUBLIC:
+    @app.get("/terms", response_class=HTMLResponse)
+    def terms():
+        return policy_page("terms")
+
+    @app.get("/privacy", response_class=HTMLResponse)
+    def privacy():
+        return policy_page("privacy")
 
 
 # Public mode: the built frontend (npm run build) from the same address, so the page and /api share one origin. Mounted

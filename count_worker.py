@@ -8,8 +8,8 @@ A line counts each time it starts running (the same moments the recorder records
 each time a function of the program is entered (a generator resuming counts again). Output is discarded.
 """
 import io
-import json
-from pathlib import Path
+import marshal
+import os
 import sys
 
 FILENAME = "<visualized>"
@@ -27,8 +27,31 @@ class Discard(io.TextIOBase):
         return len(text)
 
 
+def _not_json(o):
+    raise TypeError(f"Object of type {o.__class__.__name__} is not JSON serializable")
+
+
+try:
+    # json.dumps(out) without importing json, which loads re, enum and more on every run: its C half, as json uses it.
+    from _json import encode_basestring_ascii, make_encoder
+    _encoder = make_encoder({}, _not_json, encode_basestring_ascii, None, ": ", ", ", False, False, True)
+
+    def _encode(out):
+        return "".join(_encoder(out, 0))
+except ImportError:
+    def _encode(out):
+        import json
+        return json.dumps(out)
+
+
+def save(root, out):
+    with open(os.path.join(root, "result.json"), "w", encoding="utf-8") as f:
+        f.write(_encode(out))
+
+
 def run(root):
-    req = json.loads((root / "request.json").read_text(encoding="utf-8"))
+    with open(os.path.join(root, "request.marshal"), "rb") as f:
+        req = marshal.load(f)                       # written by the launcher (trace_capture.py), never by the program
     applied = False
     try:
         import resource
@@ -44,7 +67,7 @@ def run(root):
         code = compile(req["source"], FILENAME, "exec")
     except (SyntaxError, ValueError) as exc:
         out.update(status="error", error={"type": type(exc).__name__, "line": getattr(exc, "lineno", None)})
-        (root / "result.json").write_text(json.dumps(out), encoding="utf-8")
+        save(root, out)
         return
     lines, calls, total, cap = {}, {}, [0], int(req["max_lines"])
 
@@ -81,13 +104,12 @@ def run(root):
         sys.settrace(None)
     out.update(lines=min(total[0], cap), calls=sum(calls.values()),
                per_line={str(k): v for k, v in sorted(lines.items())}, functions=dict(sorted(calls.items())))
-    (root / "result.json").write_text(json.dumps(out), encoding="utf-8")
+    save(root, out)
 
 
 def wait_for_go():
     """Warm start (trace_capture.WarmPool): everything is imported, so wait for the launcher's "go" on stdin, then put
     /dev/null in its place, as in a cold start: the program's input comes from the request, never from the pipe."""
-    import os
     import resource  # noqa: F401  (imported here, before the run, like the rest)
     go = sys.stdin.buffer.readline()
     devnull = os.open(os.devnull, os.O_RDONLY)
@@ -100,6 +122,6 @@ def wait_for_go():
 if __name__ == "__main__":
     if sys.argv[1] == "--wait":
         wait_for_go()
-        run(Path(sys.argv[2]))
+        run(sys.argv[2])
     else:
-        run(Path(sys.argv[1]))
+        run(sys.argv[1])

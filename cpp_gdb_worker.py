@@ -1237,13 +1237,16 @@ class Streams:
     def __init__(self):
         self.pos = {"stdout": 0, "stderr": 0}
         self.text = {"stdout": "", "stderr": ""}
+        self.files = {}          # opened once: this runs at every step
 
     def poll(self):
         for name in ("stdout", "stderr"):
             try:
-                with open(os.path.join(D, name + ".txt"), "rb") as fh:
-                    fh.seek(self.pos[name])
-                    data = fh.read(MAX_OUT * 4 + 1)
+                fh = self.files.get(name)
+                if fh is None:
+                    fh = self.files[name] = open(os.path.join(D, name + ".txt"), "rb")
+                fh.seek(self.pos[name])
+                data = fh.read(MAX_OUT * 4 + 1)
             except OSError:
                 continue
             self.pos[name] += len(data)

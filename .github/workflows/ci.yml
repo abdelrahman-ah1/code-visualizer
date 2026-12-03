@@ -1,5 +1,6 @@
 # Runs every check on each push and pull request (browser tests in Chromium, Firefox and WebKit): backend tests (including the C++ recorder, its step check with
-# three g++ versions, and the trace integrity check), type check, unit tests, the speed budget, and the browser tests (including the arrow layout check).
+# three g++ versions, and the trace integrity check), type check, unit tests, the speed budget, and the browser tests (including the arrow layout check),
+# plus the Docker image deployed the way a server runs it.
 name: ci
 on: [push, pull_request]
 jobs:
@@ -67,3 +68,28 @@ jobs:
         working-directory: frontend
         env:
           CODEVIZ_PYTHON: ${{ github.workspace }}/.venv/bin/python
+  # The Docker image the way a server runs it (deploy/): built from scratch, then deployed with deploy/update.sh into the
+  # blue copy and then the green one behind Caddy, each only after its checks pass (the visitor's view, a Python and a
+  # C++ run, and the sandbox tests inside the image), then rolled back, with the overload switch tried as well. No
+  # Cloudflare tunnel and no Turnstile keys here.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # bubblewrap inside the containers needs user namespaces, which Ubuntu 24.04 restricts (deploy/setup.sh does the same).
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: docker build -t code-visualizer:ci .
+      - run: sudo deploy/setup.sh --config-only
+      - run: sudo deploy/update.sh --image code-visualizer:ci
+      - run: sudo deploy/update.sh --image code-visualizer:ci
+      - run: sudo deploy/update.sh --rollback
+      - name: The overload switch
+        run: |
+          sudo deploy/pause.sh cpp "Paused for the CI check."
+          sleep 2
+          python3 deploy/smoke.py http://127.0.0.1:8080 --paused cpp
+          sudo deploy/pause.sh off
+      - run: sudo deploy/update.sh --status
+      - if: failure()
+        run: sudo docker compose -f deploy/compose.yaml logs --no-color --tail 200

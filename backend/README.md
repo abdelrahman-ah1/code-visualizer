@@ -21,21 +21,25 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 
 | Request | Answer |
 |---|---|
-| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}, public, sandbox, cache: {on, entries, bytes, max_bytes, hits, misses, waits}, warm_workers}` |
+| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}, public, sandbox: {mode, active, tool, nested_namespaces}, cache: {on, entries, bytes, max_bytes, max_hours, hits, misses, waits}, warm_workers, paused, visitor_check, visitor}` |
 | `GET /api/examples` | `{examples: [{id, title, source, stdin}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/` |
 | `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
+| `POST /api/visitor` with JSON `{token}` | public mode with Turnstile: checks the browser's Turnstile token with Cloudflare and answers `{ok: true}` with the visitor cookie ([Deploying](#deploying)) |
+| `GET /api/metrics` | with `Authorization: Bearer <CODEVIZ_METRICS_TOKEN>`: counts for monitoring, in Prometheus' text format; 404 when no token is set |
+| `GET /terms`, `GET /privacy` | public mode: the terms of use and the privacy page (`backend/pages/`), with the server's real limits and contact address |
 
 Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (default for Python 2 up to 2,000 steps and 5 above; for C++ 5 up to 500 steps and 10 above, so a long run stops at its step limit, not its time limit), `max_events` 1 to 10,000 for Python and 1 to 2,000 for C++ (default 500; C++ steps cost about 1 ms each under gdb), `pooled` (answer in the compact form when it is smaller, see [Speed and cancelling](#speed-and-cancelling)), `start_line` 1 to 100000 (default: record from the beginning; with it, recording starts the first time that line is about to run, see `TRACE_FORMAT.md`). A run that fails inside the tracer (`error`, `timeout`, `trace_limit`, `output_limit`, `unsupported`, `worker_error`) still returns HTTP 200: the status is inside the trace and the UI replays whatever was recorded. HTTP errors mean the request never reached the tracer:
 
 | Status | `error.code` | When |
 |---|---|---|
 | 401 | `bad_token` | Missing or wrong session token (see below) |
-| 403 | `bad_host`, `bad_origin` | Host is not localhost / 127.0.0.1 / ::1, or the Origin is not an allowed page |
+| 403 | `bad_host`, `bad_origin`, `visitor_check` | Host is not localhost / 127.0.0.1 / ::1, or the Origin is not an allowed page; in public mode with Turnstile, a browser that has not passed the check (the page passes it and sends the run again) |
 | 413 | `too_large` | body over 300 kB, or source/stdin over their byte limits |
 | 415 | `bad_content_type` | POST that is not `application/json` |
 | 422 | `invalid_request` | missing or out-of-range field |
 | 429 | `busy`, `rate_limited` | more than `CODEVIZ_MAX_RUNS` (default 2) runs at once; in public mode also a visitor's or a network address's limits ([Deploying](#deploying)) |
+| 503 | `language_off`, `sandbox_unavailable` | the overload switch pauses this language (`CODEVIZ_PAUSE_FILE`); the sandbox stopped working |
 
 Allowed Origins are the Vite dev and preview servers on `127.0.0.1` and `localhost` (ports 5173, 4173). Add more with `CODEVIZ_ORIGINS=http://127.0.0.1:3000,...`.
 
@@ -67,7 +71,18 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   with `/dev/null` put in place of the pipe so the program reads only the request's input. Every worker serves one run
   and ends, so runs share nothing, and a replacement starts in the background. A worker started under other settings
   (sandbox mode, environment) is thrown away instead of used. Measured on a public server with the cache off: a 35-step
-  run went from 48 ms to 14 ms, a 1,806-step run from 202 ms to 164 ms, and a counting run from 33 ms to 8 ms.
+  run went from 48 ms to 14 ms, a 1,806-step run from 202 ms to 164 ms, and a counting run from 33 ms to 8 ms. One
+  long-lived thread per pool starts the workers: bwrap's `--die-with-parent` ends a worker when the *thread* that
+  started it ends, so workers started from short-lived threads were killed, some in the middle of a run.
+- **Lean worker start.** A warm worker saves waiting, not processor time: every run still starts an interpreter, so
+  what that costs bounds how many runs a server can take. Two costs are gone. The workers ran as scripts, so Python
+  compiled `worker.py` (700 lines) on every run, about 12 ms; the launcher now compiles each worker once per server
+  process and a two-line stub runs that compiled form (`trace_capture._compiled`), with the script's own name in
+  tracebacks and `sys.argv`. And the workers imported `json`, `ast`, `pathlib` and `collections`, which load `re`,
+  `enum`, `functools` and more, about 10 ms; they now use only modules built into the interpreter (`_json`, `_ast`,
+  `_collections`, `marshal`) and read their request as `request.marshal`. A program that imports one of those
+  modules still can, and pays for it itself. A small run fell from about 56 ms to about 25 ms of processor time, and
+  4 cores went from 77 to 140 small runs a second through the server.
 - **C++ build cache.** A C++ run compiles the program twice (the traced build and the memory-check build), and the growth
   estimate compiles once per input size. Identical builds are reused: the same source, compiler and flags give the same
   folder (a hash) under the system temporary folder, or `CODEVIZ_BUILD_CACHE`; `CODEVIZ_BUILD_CACHE=off` compiles every
@@ -93,18 +108,36 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   sanitizers need it). A program that reads memory after freeing it, or an uninitialised array, may show different
   garbage than before: that value was never defined. What remains is mostly gdb itself (about 50 ms to start, the rest
   running the program step by step).
+- **Memory check beside the traced build.** The memory-check build used to start only after the traced build had
+  finished, so a new program waited for two compiles one after the other. It now starts at once, in parallel (both
+  builds write the program's files into the shared build folder by replacing them whole, so neither compiler can read
+  a half-written file; a program that does not compile stops the check). The traced build is linked with gold when it
+  is installed (about 70 ms faster than the default linker). A new program with `<bits/stdc++.h>` went from about
+  960 ms to about 560 ms.
+- **The C++ recorder compiled once.** gdb compiled `cpp_gdb_worker.py` (1,700 lines) on every run, about 20 ms. It is
+  now compiled once per recorder version and gdb, by gdb's own Python (which may not be the server's), and kept beside
+  the builds (`gdb-worker-*.marshal`); gdb runs that, or reads the file as before if compiling failed. The recorder
+  also keeps the program's output files open instead of opening them at every step.
 - **Compact answers.** With `pooled: true` (the page always asks), a recording is sent in the compact form
   (`node-pool/2` or `/3`, `TRACE_FORMAT.md`) when that is smaller, for both languages; otherwise in the plain form. The
   Python recorder writes the compact form as it runs; a C++ recording is converted after the run (`trace_pool.py`). Over
   51 C++ test programs, 5.9 MB plain became 0.94 MB. A run whose visible state is a few numbers has nothing to share and
-  is sent plain. With it, Python runs may record up to 10,000 steps: a 10,000-step run over a 250-node list is 7 MB
+  is sent plain. Finding out means rebuilding the plain form (about 10 ms per MB of it), so for Python it is done only
+  when the answer is in doubt: a compact text under 64 kB, or a run without heap objects. A larger run with heap objects
+  shares them between steps and is sent compact (2 to 6 times smaller in every example); this took 35-50 ms off the
+  1,806-step loop. With it, Python runs may record up to 10,000 steps: a 10,000-step run over a 250-node list is 7 MB
   compact (36 MB plain) and opens in the viewer in about 0.7 s.
 - **C++ time limit.** Without a `timeout`, C++ gets 5 s up to 500 steps and 10 s above, so a long run stops at its step
-  limit, not its time limit (2,000 steps take about 4.5 s under gdb).
+  limit, not its time limit (2,000 steps take about 3.5 to 4.5 s under gdb).
 - **Cancelling.** When the browser drops a `/api/trace` or `/api/count` request (Cancel, a closed tab, a reload), the
   server notices within about 0.2 s and kills the program's process group: the compiler, gdb, the memory-check run or the
   Python worker. The run slot is free at once instead of at the time limit. (The guard is a plain ASGI middleware for
   this: Starlette's `@app.middleware` wrapper hid the disconnect from the endpoint.)
+- **Measuring.** `python -m backend.targets_bench` times each row of the launch plan's Targets table
+  (`docs/LAUNCH_PLAN.md`) against a real public-mode server it starts (sandbox on, warm workers and cache as deployed,
+  per-visitor limits raised for the bench), from the client side, with input no other run had so the repeat-run cache
+  cannot answer. With the page built and Node installed it also times "click Run to first picture" in Chromium
+  (`frontend/perf/first-picture.mjs`). `--quick` repeats less; `--json` prints one object.
 
 ## Sandbox
 
@@ -116,33 +149,48 @@ user's program, and the tools that read it (the compiler, gdb, objdump, gcov, th
   and compiler read; no home folders, no repository, no token file. Only the run's own folders (and, for a compile, its
   build folder) are writable, plus an empty private `/tmp`
 - **its own processes only** (pid namespace, new session, all capabilities dropped); everything dies with the run
+- **no namespaces of its own**: with bubblewrap 0.8 or later, `--disable-userns` stops a program from making user
+  namespaces, and so the network and mount namespaces that would open more of the kernel to it
 - the existing limits stay: CPU time, memory and file size (rlimits), the time limit, and a kill of the whole run
 
 `CODEVIZ_SANDBOX`: `auto` (default: sandbox when bubblewrap works here), `on` (always; runs are refused with
-503 `sandbox_unavailable` if it stops working), `off`. `/api/health` reports `sandbox: {mode, active}`. Install with
+503 `sandbox_unavailable` if it stops working), `off`. `/api/health` reports `sandbox: {mode, active, nested_namespaces}`
+(`blocked` when runs cannot make namespaces). A run's environment is a short allowlist (`PATH`, `LANG` and the like), so
+it never sees the server's keys. Install with
 `sudo apt install bubblewrap`. On Ubuntu 24.04 and later, unprivileged user namespaces are restricted by AppArmor; allow
 them with `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` (or run as root, as in a container).
 `backend/tests/test_sandbox.py` checks that a Python and a C++ program cannot connect out, read a file outside the run,
-write outside it, or see other processes, and that the compiler cannot `#include` a secret file.
+write outside it, see other processes, make namespaces or read the server's secrets, and that the compiler cannot
+`#include` a secret file. In the Docker image, the container's seccomp profile (`deploy/seccomp.json`) is a second
+wall around the same runs.
 
 ## Deploying
 
-For a public server, use the `Dockerfile` at the repository root. It builds the frontend and serves it from the backend
-(one address for the page and `/api`), with g++, gdb and bubblewrap installed, as a non-root user, in public mode.
+For a whole server, follow [deploy/README.md](../deploy/README.md): one Ubuntu server behind Cloudflare, with deploys
+that never drop a request, rollback, the overload switch and checks before every switch. It runs the `Dockerfile` at the
+repository root, which builds the frontend and serves it from the backend (one address for the page and `/api`), with
+g++, gdb and bubblewrap installed, as a non-root user, in public mode. To run the image by hand:
 
 ```sh
 docker build -t code-visualizer .
-docker run -p 8000:8000 --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-           --security-opt systempaths=unconfined \
+docker run -p 8000:8000 --security-opt seccomp=deploy/seccomp.json --security-opt apparmor=unconfined \
+           --security-opt systempaths=unconfined --security-opt no-new-privileges --cap-drop ALL \
            --memory 4g --pids-limit 512 --read-only --tmpfs /tmp:size=2g,exec code-visualizer
 ```
 
-The `--security-opt` let bubblewrap make its namespaces and mount a fresh `/proc` for each run inside the container
-(Docker's default seccomp and AppArmor profiles block namespaces, and its masked `/proc` paths block the mount); each
-run is then in its own sandbox, and the server will not start if it is not. `--memory` and `--pids-limit` cap the whole server (runs have their own
-limits, but many at once add up). Put it behind an HTTPS proxy or load balancer, and set `FORWARDED_ALLOW_IPS` to the
-proxy's address so the per-visitor limits see the visitor's address, not the proxy's. One container serves a few runs
-at once per processor; for more traffic run more containers.
+`deploy/seccomp.json` is Docker's default system call list plus the namespace and mount calls bubblewrap needs, and the
+other `--security-opt` let it mount a fresh `/proc` for each run (Docker's default AppArmor profile and its masked
+`/proc` paths block that). Each run is then in its own sandbox, and the server will not start if it is not.
+`--memory` and `--pids-limit` cap the whole server (runs have their own limits, but many at once add up). The image
+runs uvicorn under `tini`, which reaps the processes a stopped run leaves behind; without it, they filled the process
+limit after about 500 stopped runs. One container serves a few runs at once per processor; for more traffic run more
+containers.
+
+**Behind a proxy.** Behind Cloudflare, set `CODEVIZ_CLIENT_IP_HEADER=CF-Connecting-IP` and list the proxy that talks to
+the backend in `CODEVIZ_TRUSTED_PROXIES` (default `127.0.0.1,::1`): the visitor's address is read from that header
+only on requests from those addresses, so nobody can choose their own address by sending it. Behind another load
+balancer, start uvicorn with `--proxy-headers` and set `FORWARDED_ALLOW_IPS` to its address instead. IPv6 visitors are
+limited per /64 network, the block one home or phone usually gets.
 
 **Visitors on a shared address.** A whole campus, a lab or a mobile carrier's customers often reach the internet through
 one address, so public mode does not treat an address as one person. Each browser gets an anonymous visitor cookie
@@ -153,6 +201,27 @@ server. A request without a valid cookie (a first visit, a forged one, a client 
 time, so the address limits are what bound it. The cookie is signed with `CODEVIZ_SECRET`, random at each start unless
 set; give every server behind one address the same value. A page on another site (`CODEVIZ_ORIGINS`) does not send
 the cookie, so its visitors are limited by address only.
+
+**The visitor check.** Without it, a script can drop its cookie and get fresh visitor limits on every request. With
+`CODEVIZ_TURNSTILE_SITE_KEY` and `CODEVIZ_TURNSTILE_SECRET` set (a Cloudflare Turnstile widget; set both or neither), a
+browser gets its cookie only after an invisible Turnstile check: the page asks for a token, `POST /api/visitor` checks it
+with Cloudflare (`siteverify`, action `visitor`), and only then sets the cookie, now valid for `CODEVIZ_VISITOR_DAYS`
+(7). A run without a valid cookie gets 403 `visitor_check`, and the page passes the check again and resends it once.
+Each address may try `CODEVIZ_CHECKS_PER_ADDRESS_MINUTE` (120) checks a minute.
+
+**Running it.** One log line per answer goes to standard error (`CODEVIZ_RUN_LOG`, on in public mode): endpoint,
+language, status, cache result and timings, never code, input, output, addresses or cookies. Other settings for a
+public server:
+
+| Setting | What it does |
+|---|---|
+| `CODEVIZ_PAUSE_FILE` | the overload switch: a file whose first line names what is paused (`cpp`, `python` or `all`), with an optional message on the next lines; read again each second (`deploy/pause.sh` writes it) |
+| `CODEVIZ_METRICS_TOKEN` | turns on `GET /api/metrics` for whoever sends it as a bearer token: runs by status and language, run time, queue wait, refusals by reason, cache hits, visitor checks |
+| `CODEVIZ_SENTRY_DSN` | sends server errors to Sentry (needs `pip install -r backend/requirements-server.txt`, which the image has), scrubbed of request bodies, headers, cookies, addresses, local variables and exception messages; `CODEVIZ_ENVIRONMENT` names the server |
+| `CODEVIZ_CONTACT` | the address on the terms and privacy pages (an email address becomes a link) |
+| `CODEVIZ_HTTPS` | the site is served over HTTPS (behind Cloudflare, for example): cookies get `Secure` and pages send HSTS |
+| `CODEVIZ_CACHE_HOURS` | how long the repeat-run cache keeps an answer (24), as the privacy page says |
+| `CODEVIZ_BUILD_CACHE_HOURS` | how long an unused C++ build folder, which holds the program's source, stays (24) |
 
 What public mode (`CODEVIZ_PUBLIC=1`) changes:
 
@@ -167,7 +236,10 @@ What public mode (`CODEVIZ_PUBLIC=1`) changes:
 | Repeat-run cache (`CODEVIZ_CACHE_MB`) | off | 64 MB ([Speed and cancelling](#speed-and-cancelling)) |
 | Warm Python workers (`CODEVIZ_WARM_WORKERS`) | 0 | 2 for recording, 2 for counting |
 | Frontend | the Vite dev or preview server | `frontend/dist` (or `CODEVIZ_STATIC`) from the same address |
-| Headers | | `nosniff`, `no-referrer`, no framing |
+| Visitor check | none | Turnstile when its keys are set |
+| Terms and privacy | none | `/terms` and `/privacy` |
+| Run log | off | one line per answer |
+| Headers | | `nosniff`, `no-referrer`, no framing, `Cross-Origin-Opener-Policy`, a `Permissions-Policy` that turns off camera, microphone and the like, HSTS with `CODEVIZ_HTTPS`, and a Content-Security-Policy: scripts, styles, fonts and connections from the site itself only (plus Cloudflare's Turnstile script and frame when the check is on), no plugins, no `<base>`, no framing by other sites |
 
 ## Tests and measurements
 
@@ -175,4 +247,12 @@ What public mode (`CODEVIZ_PUBLIC=1`) changes:
 python -m unittest                                    # all Python tests (M1 + backend)
 python -m unittest discover -s backend/tests -t .     # backend only
 python backend/bench.py                               # backend timings (see docs/frontend/PERF_REPORT.md)
+python -m backend.targets_bench                       # the launch plan's speed targets ("Measuring" above)
+python -m backend.load_test http://127.0.0.1:8080     # load test: 9 runs/s for a minute, half C++, then a verdict
 ```
+
+The load test sends runs at random times at a steady average rate (3x the pilot's peak by default), from 40 visitors on
+one address, with 30% repeating an earlier program. It passes when 99% come back ok and 95% take under 1 s (Python) and
+3 s (C++). Point it at a server without the Turnstile keys. On Dec 3, 2026, in a 4-core container with the image
+deployed as `deploy/` runs it: 552 runs, all ok, p95 0.35 s for Python and 1.30 s for C++. Limited to 2 cores, the
+same test failed (21% refused as busy after 20 s in the queue), and 1.5x the peak passed (p95 0.28 s and 2.14 s).

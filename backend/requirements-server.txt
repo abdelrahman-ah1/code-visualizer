@@ -1,0 +1,3 @@
+# Extra packages for a public server. The Docker image installs them; local use does not need them.
+# Error reports to Sentry when CODEVIZ_SENTRY_DSN is set (backend/ops.py strips anything a visitor sent first).
+sentry-sdk==2.77.0

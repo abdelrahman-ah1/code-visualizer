@@ -12,7 +12,9 @@ repeat from memory instead of running it again. A class example opened by 100 st
 - Identical runs that arrive while the first is still going wait for it instead of starting their own (a whole class
   pressing Run on the same example at once).
 - Answers are kept gzip-compressed (a recording shrinks about 70 times), least recently used dropped first, within
-  CODEVIZ_CACHE_MB. The cache lives in this server's memory, so a restart, which every deploy does, empties it.
+  CODEVIZ_CACHE_MB, and for at most CODEVIZ_CACHE_HOURS (24) after the run: an older answer is never sent and is
+  deleted at the next request. The cache lives in this server's memory, never on disk, so a restart, which every
+  deploy does, empties it. The privacy page (backend/pages/privacy.html) says so.
 """
 import asyncio
 from collections import OrderedDict
@@ -20,6 +22,7 @@ import gzip
 import hashlib
 import json
 import re
+import time
 
 # Statuses whose answer depends only on the program and its input (TRACE_FORMAT.md "status"; "limit" is /api/count's
 # line limit).
@@ -56,11 +59,14 @@ def status_of(body):
 
 
 class RunCache:
-    def __init__(self, max_bytes):
+    def __init__(self, max_bytes, max_age=24 * 3600, clock=time.monotonic):
         self.max_bytes = max(0, int(max_bytes))
         self.entry_limit = self.max_bytes // 8     # one huge answer may not push out everything else
-        self.entries = OrderedDict()                # key -> gzip bytes, oldest first
+        self.entries = OrderedDict()                # key -> (gzip bytes, when stored), least recently used first
         self.size = 0
+        self.max_age = max_age
+        self.clock = clock
+        self.swept = clock()
         self.running = {}                           # key -> asyncio.Event set when that run is over
         self.hits = self.misses = self.waits = 0
 
@@ -72,20 +78,37 @@ class RunCache:
     def key(*parts):
         return hashlib.sha256(json.dumps(parts, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
 
+    def _expire(self):
+        """Delete answers older than max_age: each one looked up, and all of them at most once a minute."""
+        now = self.clock()
+        if now - self.swept < 60:
+            return now
+        self.swept = now
+        for key in [k for k, (_, stored) in self.entries.items() if now - stored >= self.max_age]:
+            self.size -= len(self.entries.pop(key)[0])
+        return now
+
     def get(self, key):
-        packed = self.entries.get(key)
-        if packed is not None:
-            self.entries.move_to_end(key)
-            self.hits += 1
-        return packed
+        now = self._expire()
+        item = self.entries.get(key)
+        if item is None:
+            return None
+        if now - item[1] >= self.max_age:
+            del self.entries[key]
+            self.size -= len(item[0])
+            return None
+        self.entries.move_to_end(key)
+        self.hits += 1
+        return item[0]
 
     def put(self, key, packed):
+        now = self._expire()
         if len(packed) > self.entry_limit or key in self.entries:
             return
-        self.entries[key] = packed
+        self.entries[key] = (packed, now)
         self.size += len(packed)
         while self.size > self.max_bytes and self.entries:
-            _, dropped = self.entries.popitem(last=False)
+            _, (dropped, _) = self.entries.popitem(last=False)
             self.size -= len(dropped)
 
     async def lead_or_wait(self, key):
@@ -107,7 +130,7 @@ class RunCache:
 
     def status(self):
         return {"on": self.on, "entries": len(self.entries), "bytes": self.size, "max_bytes": self.max_bytes,
-                "hits": self.hits, "misses": self.misses, "waits": self.waits}
+                "max_hours": round(self.max_age / 3600, 2), "hits": self.hits, "misses": self.misses, "waits": self.waits}
 
 
 def pack(text):

@@ -4,6 +4,7 @@ test.beforeEach(async ({ page }) => { await page.goto('/'); });
 const step = (page: import('@playwright/test').Page) => page.getByLabel('Step timeline');
 test('arrows, Shift+arrows, Home/End and the help list', async ({ page }) => {
   await page.getByLabel('Example trace').selectOption('03_recursion');
+  await expect(step(page)).toHaveValue('0');                          // the recording is on screen before any key
   await page.locator('h1').click();                                   // focus on the page, not a control
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
   await expect(step(page)).toHaveValue('2');

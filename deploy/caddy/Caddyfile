@@ -1,0 +1,31 @@
+# Caddy in front of the two copies of the app (deploy/compose.yaml). Cloudflare's tunnel ends HTTPS and brings each
+# request here as plain HTTP; nothing else can reach this port, which is published on 127.0.0.1 only.
+#
+# Which copy serves visitors is in live/active.caddy. deploy/update.sh rewrites it and reloads Caddy: requests in
+# progress finish on the old copy, new ones go to the new copy, and none is dropped.
+{
+	auto_https off
+	admin localhost:2019
+}
+
+:8080 {
+	request_body {
+		max_size 1MB
+	}
+	header {
+		-Server
+		-Via
+	}
+	import /etc/caddy/live/active.caddy
+
+	# The copy that should serve is not answering (it crashed, or the server is starting again after a reboot).
+	handle_errors 502 503 504 {
+		handle /api/* {
+			header Content-Type application/json
+			respond `{"error":{"code":"restarting","message":"The server is restarting. Try again in a minute."}}` 503
+		}
+		handle {
+			respond "Code Visualizer is restarting. Try again in a minute." 503
+		}
+	}
+}

@@ -73,6 +73,20 @@ class BuildCache(unittest.TestCase):
         finally:
             cpp_trace.BUILD_CACHE_MAX = old
 
+    def test_builds_unused_for_a_day_are_removed(self):
+        # Each build folder holds a program's source; the privacy page says it is gone after a day without use.
+        cache = Path(self.dir.name)
+        stale, fresh = cache / "stale", cache / "fresh"
+        for folder in (stale, fresh):
+            folder.mkdir()
+            (folder / cpp_trace.SOURCE_NAME).write_text("int main() {}\n")
+        day_old = cpp_trace.time.time() - cpp_trace.BUILD_CACHE_HOURS * 3600 - 60
+        os.utime(stale, (day_old, day_old))
+        cpp_trace._last_sweep[0] = 0.0                  # as if no sweep had run for a minute
+        self.assertEqual(cpp_trace.capture_cpp(SRC)["status"], "ok")
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
