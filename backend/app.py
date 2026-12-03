@@ -11,6 +11,8 @@ Two ways to run it (see README):
   and the built frontend is served from the same address.
 """
 import asyncio
+import base64
+import hashlib
 import hmac
 import json
 import logging
@@ -57,6 +59,14 @@ MAX_CONCURRENT_RUNS = int(os.environ.get("CODEVIZ_MAX_RUNS") or (max(2, os.cpu_c
 QUEUE_SECONDS = float(os.environ.get("CODEVIZ_QUEUE_SECONDS") or (20 if PUBLIC else 0))
 RUNS_PER_CLIENT = int(os.environ.get("CODEVIZ_RUNS_PER_CLIENT") or 2)
 RUNS_PER_MINUTE = int(os.environ.get("CODEVIZ_RUNS_PER_MINUTE") or 60)
+# Public only: the same two limits for everyone behind one network address. Many visitors can share an address (a campus
+# or lab network, a mobile carrier), and each visitor is told apart by an anonymous cookie, so these are much larger.
+RUNS_PER_ADDRESS = int(os.environ.get("CODEVIZ_RUNS_PER_ADDRESS") or 32)
+RUNS_PER_ADDRESS_MINUTE = int(os.environ.get("CODEVIZ_RUNS_PER_ADDRESS_MINUTE") or 600)
+# Signs the visitor cookie. Random at each start by default (visitors then get new ids after a restart); servers behind
+# one address share their visitors only if they are given the same CODEVIZ_SECRET.
+VISITOR_SECRET = os.environ.get("CODEVIZ_SECRET", "").encode() or secrets.token_bytes(32)
+VISITOR_COOKIE = "codeviz_visitor"
 STATIC_DIR = Path(os.environ.get("CODEVIZ_STATIC") or ROOT / "frontend" / "dist")
 
 
@@ -200,9 +210,12 @@ class Guard:
         if scope["type"] == "http":
             if PUBLIC:
                 send = with_security_headers(send)
-            refused = refusal(Request(scope))
+            request = Request(scope)
+            refused = refusal(request)
             if refused is not None:
                 return await refused(scope, receive, send)
+            if PUBLIC and scope["path"].startswith("/api/"):
+                send = with_visitor(request, send)
         await self.app(scope, receive, send)
 
 
@@ -214,6 +227,41 @@ def with_security_headers(send):
     async def wrapped(message):
         if message["type"] == "http.response.start":
             message = dict(message, headers=[*message.get("headers", []), *SECURITY_HEADERS])
+        await send(message)
+    return wrapped
+
+
+def visitor_signature(ident):
+    return base64.urlsafe_b64encode(hmac.new(VISITOR_SECRET, ident.encode(), hashlib.sha256).digest()[:18]).decode()
+
+
+def visitor_from(cookie):
+    """The visitor id in a cookie value made by with_visitor, or None (no cookie, a forged one, or one signed with
+    another secret, for example before a restart)."""
+    ident, _, signature = (cookie or "").partition(".")
+    if ident and signature and hmac.compare_digest(signature.encode(), visitor_signature(ident).encode()):
+        return ident
+    return None
+
+
+def with_visitor(request: Request, send):
+    """Public mode: name the browser behind this request, so visitors who share one network address are limited one by
+    one. A valid cookie names the visitor. Without one (a first visit, an old or forged cookie, or a client that drops
+    cookies) a new anonymous id is made and set on the answer; such a client is a new visitor each time, so it is the
+    per-address limits that bound it. The page asks /api/health when it opens, so a browser has its cookie before
+    its first run."""
+    ident = visitor_from(request.cookies.get(VISITOR_COOKIE))
+    if ident is not None:
+        request.state.visitor = ident
+        return send
+    ident = secrets.token_urlsafe(16)
+    request.state.visitor = ident
+    cookie = (f"{VISITOR_COOKIE}={ident}.{visitor_signature(ident)}; Path=/api; Max-Age=31536000; HttpOnly; SameSite=Lax"
+              + ("; Secure" if request.scope.get("scheme") == "https" else ""))
+
+    async def wrapped(message):
+        if message["type"] == "http.response.start":
+            message = dict(message, headers=[*message.get("headers", []), (b"set-cookie", cookie.encode())])
         await send(message)
     return wrapped
 
@@ -310,37 +358,57 @@ def examples():
 
 
 class Visitors:
-    """Public mode: how many runs each visitor (client address) has going and has started in the last minute. Behind a
-    proxy, start uvicorn with --proxy-headers --forwarded-allow-ips=<the proxy> so the address is the visitor's."""
+    """Public mode: how many runs each visitor and each network address have going, and have started in the last minute.
+
+    A visitor is one browser, named by its cookie (with_visitor). Each visitor has small limits (RUNS_PER_CLIENT,
+    RUNS_PER_MINUTE) and each address large ones (RUNS_PER_ADDRESS, RUNS_PER_ADDRESS_MINUTE), so a class behind one
+    campus address is not limited as if it were one person, while one address still cannot take the whole server.
+    Behind a proxy, start uvicorn with --proxy-headers --forwarded-allow-ips=<the proxy> so the address is the
+    visitor's, not the proxy's."""
     def __init__(self):
         self.lock = threading.Lock()
         self.running = {}
         self.recent = {}
 
-    def admit(self, who):
-        """None when `who` may start a run now (and it is counted), else the error response."""
+    @staticmethod
+    def limits(visitor, address):
+        """(key, runs at once, runs per minute, message when busy, message when rate limited) for each limit a run counts
+        against."""
+        return [(("visitor", visitor), RUNS_PER_CLIENT, RUNS_PER_MINUTE,
+                 f"You already have {RUNS_PER_CLIENT} runs going. Wait for one to finish.",
+                 f"You started {RUNS_PER_MINUTE} runs in the last minute. Wait a moment and try again."),
+                (("address", address), RUNS_PER_ADDRESS, RUNS_PER_ADDRESS_MINUTE,
+                 f"{RUNS_PER_ADDRESS} runs are already going from your network. Try again in a moment.",
+                 f"{RUNS_PER_ADDRESS_MINUTE} runs were started from your network in the last minute. Wait a moment and try again.")]
+
+    def admit(self, visitor, address):
+        """None when the run may start now (and it is counted for the visitor and the address), else the error response.
+        A refused run counts against nothing."""
         now = time.monotonic()
+        limits = self.limits(visitor, address)
         with self.lock:
-            times = [t for t in self.recent.get(who, []) if now - t < 60]
-            if len(times) >= RUNS_PER_MINUTE:
-                self.recent[who] = times
-                return fail(429, "rate_limited", f"You started {RUNS_PER_MINUTE} runs in the last minute. Wait a moment and try again.")
-            if self.running.get(who, 0) >= RUNS_PER_CLIENT:
-                return fail(429, "busy", f"You already have {RUNS_PER_CLIENT} runs going. Wait for one to finish.")
-            times.append(now)
-            self.recent[who] = times
-            self.running[who] = self.running.get(who, 0) + 1
-            if len(self.recent) > 10000:                 # forget visitors who have been quiet for a minute
+            for key, at_once, per_minute, busy, rate_limited in limits:
+                times = [t for t in self.recent.get(key, ()) if now - t < 60]
+                self.recent[key] = times
+                if len(times) >= per_minute:
+                    return fail(429, "rate_limited", rate_limited)
+                if self.running.get(key, 0) >= at_once:
+                    return fail(429, "busy", busy)
+            for key, *_ in limits:
+                self.recent[key].append(now)
+                self.running[key] = self.running.get(key, 0) + 1
+            if len(self.recent) > 10000:                 # forget visitors and addresses quiet for a minute
                 self.recent = {k: v for k, v in self.recent.items() if v and now - v[-1] < 60 or k in self.running}
             return None
 
-    def leave(self, who):
+    def leave(self, visitor, address):
         with self.lock:
-            left = self.running.get(who, 1) - 1
-            if left > 0:
-                self.running[who] = left
-            else:
-                self.running.pop(who, None)
+            for key in (("visitor", visitor), ("address", address)):
+                left = self.running.get(key, 1) - 1
+                if left > 0:
+                    self.running[key] = left
+                else:
+                    self.running.pop(key, None)
 
 
 _visitors = Visitors()
@@ -350,6 +418,11 @@ def client_of(request: Request):
     return request.client.host if request.client else "unknown"
 
 
+def visitor_of(request: Request):
+    """The visitor named by with_visitor; a request it did not see counts as its address alone."""
+    return getattr(request.state, "visitor", None) or "address:" + client_of(request)
+
+
 async def take_slot(request: Request):
     """Start a run: None when it may go (call give_slot afterwards), else the error response. Local mode: a free slot or
     429 at once. Public mode: the visitor's own limits first, then a wait of up to QUEUE_SECONDS for a free slot, given up
@@ -357,14 +430,14 @@ async def take_slot(request: Request):
     if sandbox.refused():
         return fail(503, "sandbox_unavailable", "Runs are switched off: the sandbox they need is not working on this server.")
     if PUBLIC:
-        refused = _visitors.admit(client_of(request))
+        refused = _visitors.admit(visitor_of(request), client_of(request))
         if refused is not None:
             return refused
     deadline = time.monotonic() + QUEUE_SECONDS
     while not _slots.acquire(blocking=False):
         if time.monotonic() >= deadline or await request.is_disconnected():
             if PUBLIC:
-                _visitors.leave(client_of(request))
+                _visitors.leave(visitor_of(request), client_of(request))
             return fail(429, "busy", f"{MAX_CONCURRENT_RUNS} runs are already in progress. Try again in a moment.")
         await asyncio.sleep(0.1)
     return None
@@ -373,7 +446,7 @@ async def take_slot(request: Request):
 def give_slot(request: Request):
     _slots.release()
     if PUBLIC:
-        _visitors.leave(client_of(request))
+        _visitors.leave(visitor_of(request), client_of(request))
 
 
 async def run_cancellable(request: Request, work):
