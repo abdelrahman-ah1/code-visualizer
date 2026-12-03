@@ -35,7 +35,7 @@ Limits: source up to 64 KiB, stdin up to 8 KiB, `timeout` 0.05 to 10 seconds (de
 | 413 | `too_large` | body over 300 kB, or source/stdin over their byte limits |
 | 415 | `bad_content_type` | POST that is not `application/json` |
 | 422 | `invalid_request` | missing or out-of-range field |
-| 429 | `busy` | more than `CODEVIZ_MAX_RUNS` (default 2) runs at once |
+| 429 | `busy`, `rate_limited` | more than `CODEVIZ_MAX_RUNS` (default 2) runs at once; in public mode also a visitor's or a network address's limits ([Deploying](#deploying)) |
 
 Allowed Origins are the Vite dev and preview servers on `127.0.0.1` and `localhost` (ports 5173, 4173). Add more with `CODEVIZ_ORIGINS=http://127.0.0.1:3000,...`.
 
@@ -114,6 +114,16 @@ limits, but many at once add up). Put it behind an HTTPS proxy or load balancer,
 proxy's address so the per-visitor limits see the visitor's address, not the proxy's. One container serves a few runs
 at once per processor; for more traffic run more containers.
 
+**Visitors on a shared address.** A whole campus, a lab or a mobile carrier's customers often reach the internet through
+one address, so public mode does not treat an address as one person. Each browser gets an anonymous visitor cookie
+(`codeviz_visitor`: a random id and its HMAC signature; `Path=/api`, `HttpOnly`, `SameSite=Lax`, and `Secure` over
+HTTPS) on its first `/api` request, which the page makes when it opens (`/api/health`). The small limits are per visitor;
+the address has larger ones, so a class of 30 can press Run together while one address still cannot take the whole
+server. A request without a valid cookie (a first visit, a forged one, a client that drops cookies) gets a new id each
+time, so the address limits are what bound it. The cookie is signed with `CODEVIZ_SECRET`, random at each start unless
+set; give every server behind one address the same value. A page on another site (`CODEVIZ_ORIGINS`) does not send
+the cookie, so its visitors are limited by address only.
+
 What public mode (`CODEVIZ_PUBLIC=1`) changes:
 
 | | Local | Public |
@@ -122,7 +132,8 @@ What public mode (`CODEVIZ_PUBLIC=1`) changes:
 | Sandbox | when available | required: the server does not start without it |
 | Runs at once (`CODEVIZ_MAX_RUNS`) | 2 | the number of processors (at least 2) |
 | When all are busy | 429 at once | waits up to `CODEVIZ_QUEUE_SECONDS` (20) for a slot, then 429 |
-| Per visitor | no limit | `CODEVIZ_RUNS_PER_CLIENT` (2) at once, `CODEVIZ_RUNS_PER_MINUTE` (60); then 429 `busy` / `rate_limited` |
+| Per visitor (one browser) | no limit | `CODEVIZ_RUNS_PER_CLIENT` (2) at once, `CODEVIZ_RUNS_PER_MINUTE` (60); then 429 `busy` / `rate_limited` |
+| Per network address | no limit | `CODEVIZ_RUNS_PER_ADDRESS` (32) at once, `CODEVIZ_RUNS_PER_ADDRESS_MINUTE` (600); then 429 `busy` / `rate_limited` |
 | Frontend | the Vite dev or preview server | `frontend/dist` (or `CODEVIZ_STATIC`) from the same address |
 | Headers | | `nosniff`, `no-referrer`, no framing |
 
