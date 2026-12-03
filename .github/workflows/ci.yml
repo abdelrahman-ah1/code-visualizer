@@ -1,5 +1,5 @@
 # Runs every check on each push and pull request (browser tests in Chromium, Firefox and WebKit): backend tests (including the C++ recorder, its step check with
-# three g++ versions, and the trace integrity check), type check, unit tests, and the browser tests (including the arrow layout check).
+# three g++ versions, and the trace integrity check), type check, unit tests, the speed budget, and the browser tests (including the arrow layout check).
 name: ci
 on: [push, pull_request]
 jobs:
@@ -35,6 +35,9 @@ jobs:
       - run: npx vitest run
         working-directory: frontend
       - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      # Speed budget (frontend/perf/budget.json): first-screen and total JavaScript size, and replay speed in Chromium.
+      - run: npx vite build && node perf/budget.mjs
         working-directory: frontend
       # The backend web server must run under the venv that has uvicorn and FastAPI, not the system python3.
       - run: npx playwright test --project=chromium

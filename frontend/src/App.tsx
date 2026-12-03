@@ -3,7 +3,6 @@ import type { ChangeEvent } from 'react';
 import type { Trace } from './types';
 import { MAX_BYTES, parseTrace } from './parseTrace';
 import { nullWordOf } from './replay';
-import { Replay } from './components/Replay';
 import { RunPanel } from './components/RunPanel';
 import type { Language, RunInfo } from './components/RunPanel';
 import { SHARE_NOTICE, buildSessionHtml, readEmbeddedSession, sessionFileName } from './session';
@@ -17,6 +16,18 @@ import { CARDS, EXAMPLES } from './examples';
 
 // Set when this page is an exported session file: the trace is already inside the page.
 const embedded = readEmbeddedSession(document);
+
+// The replay screen and everything it draws is most of the code, and the first screen needs none of it: it is a separate
+// file, fetched once the first screen is up (or at once when a recording arrives first). Every path that shows a
+// recording waits for it before showing, so the replay is on the page in the same render (the scroll below needs it).
+// The exported session page is built as one file, with this inlined.
+type ReplayModule = typeof import('./components/Replay');
+let replayModule: ReplayModule | null = null, replayLoading: Promise<ReplayModule> | null = null;
+function loadReplay(): Promise<ReplayModule> {
+  replayLoading ??= import('./components/Replay').then((m) => (replayModule = m), (e: unknown) => { replayLoading = null; throw e; });
+  return replayLoading;
+}
+const VIEWER_FAILED = 'Could not load the viewer. Check your connection and reload the page.';
 
 // The editor draft survives a page refresh. It stays in this browser (localStorage), is never
 // sent anywhere except to the local backend when you press Run, and is not part of exports.
@@ -63,6 +74,15 @@ export function App() {
   // M4 state that outlives one recording: the editor draft, breakpoints and watches.
   const [editorOpen, setEditorOpen] = useState(true), [draft, setDraft] = useState(readDraft), [ranSource, setRanSource] = useState<string | null>(null), [runStats, setRunStats] = useState('');
   const [breakpoints, setBreakpoints] = useState<ReadonlySet<number>>(new Set()), [watches, setWatches] = useState<string[]>([]);
+  const [, setReplayReady] = useState(replayModule !== null);
+
+  // Fetch the replay screen's code in the background once the first screen is painted; an exported session needs it now.
+  useEffect(() => {
+    const get = () => void loadReplay().then(() => setReplayReady(true), () => { if (start.trace) setError(VIEWER_FAILED); });
+    if (start.trace || typeof window.requestIdleCallback !== 'function') { const t = window.setTimeout(get, start.trace ? 0 : 300); return () => window.clearTimeout(t); }
+    const handle = window.requestIdleCallback(get, { timeout: 2000 });
+    return () => window.cancelIdleCallback(handle);
+  }, [start.trace]);
 
   // While the reader has not picked a theme, follow the system when it changes (for example at sunset).
   useEffect(() => {
@@ -80,7 +100,12 @@ export function App() {
   // Once, right after a new recording is on the page and before it is painted. Nothing above the replay changes height
   // after this render, so there is no need to scroll again later (two late timers used to move the page under the reader).
   useLayoutEffect(() => { if (loaded && !embedded) document.querySelector('.replay-root')?.scrollIntoView({ block: 'start' }); }, [loaded]);
-  function begin() { const id = ++revision.current; setBusy(true); setError(''); return id; }
+  function begin() { const id = ++revision.current; setBusy(true); setError(''); void loadReplay().catch(() => {}); return id; }
+  // Waits for the replay screen's code (usually here long before). False, with the error shown, when it cannot load.
+  async function viewerReady(id: number): Promise<boolean> {
+    try { await loadReplay(); return true; }
+    catch { if (id === revision.current) { setError(VIEWER_FAILED); setBusy(false); } return false; }
+  }
   // Parses and validates (parseTrace) before anything is shown, then swaps the recording in. True when it was shown.
   function accept(raw: string, label: string, id: number, fromRun = false): boolean {
     if (id !== revision.current) return false;
@@ -110,8 +135,8 @@ export function App() {
         let text: string;
         try { text = await gunzipText(new Uint8Array(await file.arrayBuffer()), MAX_BYTES); }
         catch (err) { if (id === revision.current) { setError(err instanceof Error ? err.message : 'Could not open this .gz file.'); setBusy(false); } return; }
-        accept(text, file.name, id);
-      } else accept(await file.text(), file.name, id);
+        if (await viewerReady(id)) accept(text, file.name, id);
+      } else { const text = await file.text(); if (await viewerReady(id)) accept(text, file.name, id); }
     }
     catch { if (id === revision.current) { setError('Could not read this file.'); setBusy(false); } }
   }
@@ -124,6 +149,7 @@ export function App() {
       const response = await fetch(`${import.meta.env.BASE_URL}examples/${file}.trace.json`);
       if (!response.ok) throw new Error('Missing example');
       const text = await response.text();
+      if (!(await viewerReady(id))) return;
       const shown = accept(text, `${file}.trace.json`, id);
       if (shown && intoEditor && !draft.edited) {
         try {
@@ -134,10 +160,10 @@ export function App() {
     } catch { if (id === revision.current) { setError('Could not load example. Use npm run dev or import a local JSON file.'); setBusy(false); } }
   }
   // Result of a backend run: same validation path as a file, then scroll the replay into view.
-  const runResult = (raw: string, info: RunInfo) => {
+  const runResult = async (raw: string, info: RunInfo) => {
     const id = begin();
-    accept(raw, 'editor-run', id, true);
-    setRunStats((s) => `${s}. Backend round trip ${Math.round(info.roundTripMs)} ms`);
+    if (!(await viewerReady(id))) return;
+    if (accept(raw, 'editor-run', id, true)) setRunStats((s) => `${s}. Backend round trip ${Math.round(info.roundTripMs)} ms`);
   };
   const toggleBreakpoint = useCallback((line: number) => setBreakpoints((current) => { const next = new Set(current); if (!next.delete(line)) next.add(line); return next; }), []);
   const addWatch = useCallback((text: string): string | null => {
@@ -195,6 +221,7 @@ export function App() {
   }
   const toggleTheme = () => { const next = !dark; setDark(next); try { localStorage.setItem(THEME_KEY, next ? 'dark' : 'light'); } catch { /* not remembered: fine */ } };
   const toggleSimple = () => { const next = !simple; setSimple(next); try { localStorage.setItem(DETAIL_KEY, next ? 'simple' : 'full'); } catch { /* not remembered: fine */ } };
+  const Replay = replayModule?.Replay;
   const stale = trace && ranSource !== null && ranSource !== draft.source;
   // The recording did not come from the editor (a file, or an example opened while the editor held the reader's code).
   const differs = !embedded && trace && ranSource === null && draft.source !== trace.source;
@@ -240,7 +267,7 @@ export function App() {
     </section>}
     {busy && <p role="status">Reading trace...</p>}
     {error && <div className="error" role="alert"><b>Could not load trace</b><p>{error}</p>{trace && <small>The previous recording is still loaded.</small>}</div>}
-    <div id="replay">{trace ? <>
+    <div id="replay">{trace && !Replay && !error && <p role="status">Loading the viewer...</p>}{trace && Replay ? <>
       {embedded && <p className="hint" data-testid="share-notice">{SHARE_NOTICE}</p>}
       {/* The recording's name and Save or share lead the replay's status bar; the notes about it follow, when there are any. */}
       <Replay trace={trace} key={loaded} simple={simple} breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint}

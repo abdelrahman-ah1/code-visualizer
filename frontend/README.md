@@ -172,6 +172,10 @@ The last two commands are optional for normal use, required for browser tests. T
 
 `npm run build` type-checks and creates `dist/`. To inspect that production build, run `npm run preview`. `node_modules`, `dist`, `test-results` and `playwright-report` are generated, and `.gitignore` keeps them out of commits.
 
+**Speed budget.** After `npm run build`, `node perf/budget.mjs` checks the built page against the limits in `perf/budget.json`: the gzipped JavaScript and CSS the first screen loads, all JavaScript, and, in real Chromium against `vite preview` (`perf/measure.mjs`), the time to open a 10,000-step recording and the 95th-percentile time of a Next click and a slider seek. CI runs it on every push and fails when anything is over, so speed cannot quietly get worse; raise a limit only on purpose, in the change that needs it.
+
+**Code split.** The replay screen (`components/Replay.tsx` and everything it draws) is a separate file: the first screen (examples, editor, run panel) does not need it. `App.tsx` fetches it once the first screen is idle, or at once when a recording arrives first, and every path that shows a recording waits for it, so the replay appears in the same render as before. This took the first screen from 397 KB of JavaScript (126 KB gzipped) to 270 KB (85 KB). The exported session page is still one file: its build inlines the split.
+
 ## What M2 does and does not do
 
 - Shows source, the current event, all captured frames/locals, a text heap inspector and captured stdout/stderr.
