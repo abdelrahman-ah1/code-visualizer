@@ -10,6 +10,8 @@
   "events": 500,
   "output_chars": 8192
  },
+ "compile_cached": true,
+ "compile_precompiled": false,
  "events": [
   {
    "step": 0,
@@ -798,8 +800,8 @@
   }
  ],
  "diagnostics": [],
- "compile_ms": 62.6,
- "trace_ms": 307.5,
+ "compile_ms": 0.2,
+ "trace_ms": 114.9,
  "status": "ok",
  "complete": true,
  "stdout": "",

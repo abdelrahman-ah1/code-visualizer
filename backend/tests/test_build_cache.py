@@ -45,7 +45,9 @@ class BuildCache(unittest.TestCase):
         cpp_trace.capture_cpp(SRC)
         other = cpp_trace.capture_cpp(SRC.replace("new int(3)", "new int(4)"))
         self.assertFalse(other["compile_cached"])
-        self.assertIn("4", other["events"][-1]["stdout"] + other.get("stdout", ""))
+        # The new program ran: its block holds 4. (Not its output: it prints the int after delete, which is undefined.)
+        held = [n["fields"]["value"]["value"] for e in other["events"] for n in e["heap"].values() if "fields" in n]
+        self.assertEqual(held[:1], [4])
 
     def test_two_runs_of_one_new_program_at_once(self):
         with ThreadPoolExecutor(2) as pool:

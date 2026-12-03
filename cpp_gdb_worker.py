@@ -294,6 +294,40 @@ def _pretty(name):
     return name.replace("> >", ">>")
 
 
+LIBSTDCXX_AUTOLOAD = "/usr/share/gdb/auto-load"
+
+
+def register_library_printers():
+    """The traced build is linked statically (cpp_trace.BUILD_FLAGS), so there is no libstdc++.so for gdb to auto-load
+    libstdc++'s own printers with. Register them by hand, from the folder libstdc++'s auto-load script names, for the
+    whole session. Nothing to do when a shared libstdc++ brought them already."""
+    if any("libstdc++" in (o.filename or "") for o in gdb.objfiles()):
+        return
+    folders = []
+    for root, _, files in os.walk(LIBSTDCXX_AUTOLOAD):
+        for name in sorted(files):
+            if name.startswith("libstdc++.so.") and name.endswith("-gdb.py"):
+                try:
+                    with open(os.path.join(root, name), encoding="utf-8") as f:
+                        found = re.search(r"^pythondir = '([^']+)'", f.read(), re.MULTILINE)
+                except OSError:
+                    found = None
+                if found:
+                    folders.append((name, found.group(1)))
+    folders.sort(key=lambda f: [int(n) if n.isdigit() else 0 for n in re.findall(r"\d+", f[0])])   # the newest libstdc++ last
+    candidates = [f for _, f in reversed(folders)] + ["/usr/share/gcc/python"]
+    for folder in candidates:
+        if os.path.isdir(os.path.join(folder, "libstdcxx")):
+            if folder not in sys.path:
+                sys.path.insert(0, folder)
+            try:
+                from libstdcxx.v6 import register_libstdcxx_printers
+            except ImportError:
+                continue
+            register_libstdcxx_printers(None)
+            return
+
+
 def printer_for(val):
     try:
         return gdb.default_visualizer(val)
@@ -1463,6 +1497,7 @@ def run():
         gdb.execute("set step-mode off")
         gdb.execute("set auto-load safe-path /usr/share/gdb/auto-load:/usr/share/gcc:/usr/lib")
         gdb.execute("set auto-load scripts-directory $debugdir:$datadir/auto-load:/usr/share/gdb/auto-load")
+        register_library_printers()
         main_bp = gdb.Breakpoint("main", internal=True)
         fn = gdb.lookup_global_symbol("main")
         main_at_rest = int(fn.value().address) if fn is not None else None   # before the run: the file address

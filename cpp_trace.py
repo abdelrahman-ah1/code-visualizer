@@ -445,8 +445,11 @@ STD_FLAGS = ["-std=c++17", "-g", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIO
 # runs of the same program wait for one compile instead of racing. The oldest folders are removed beyond BUILD_CACHE_MAX.
 # CODEVIZ_BUILD_CACHE picks the folder; CODEVIZ_BUILD_CACHE=off compiles every time, as before.
 BUILD_CACHE_MAX = 64
+# The traced build is linked statically: gdb then has no shared libraries to load and follow while the program starts
+# (the dynamic loader, libc, libstdc++, libm), which took about 115 ms of every traced run. The program's own debug
+# information is the same; the libraries' code inside it has none, as before.
 BUILD_FLAGS = {
-    "trace": ["-O0", "-fno-inline", "-include", "prelude.h"],
+    "trace": ["-O0", "-fno-inline", "-static", "-include", "prelude.h"],
     "san": ["-O0", "-fsanitize=address,undefined", "-fno-sanitize-recover=address", "-fno-inline", "-include", "prelude.h"],
     "count": ["-O0", "-fno-inline", "--coverage"],
 }
@@ -489,14 +492,15 @@ PCH_FILE_BYTES = 1024 ** 3    # a precompiled <bits/stdc++.h> is about 100-250 M
 
 
 def pch_flags(kind):
-    """The flags a precompiled header must share with the builds that use it: everything but the -include of prelude.h."""
+    """The flags a precompiled header must share with the builds that use it: everything but the -include of prelude.h
+    and -static (a link option: the header is the same with or without it)."""
     flags, out, skip = [*STD_FLAGS, *BUILD_FLAGS[kind]], [], False
     for f in flags:
         if skip:
             skip = False
         elif f == "-include":
             skip = True
-        else:
+        elif f != "-static":
             out.append(f)
     return out
 
@@ -557,7 +561,7 @@ def build(gpp, source, kind, env, scratch, cancel=None):
     folder = scratch
     if cache is not None:
         compiler = _compiler_id(gpp)
-        key = hashlib.sha256(json.dumps([compiler, STD_FLAGS, source, PRELUDE]).encode()).hexdigest()[:24]
+        key = hashlib.sha256(json.dumps([compiler, STD_FLAGS, BUILD_FLAGS, source, PRELUDE]).encode()).hexdigest()[:24]
         folder = cache / key
         try:
             folder.mkdir(parents=True, exist_ok=True)

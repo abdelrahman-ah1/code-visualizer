@@ -10,6 +10,8 @@
   "events": 500,
   "output_chars": 8192
  },
+ "compile_cached": true,
+ "compile_precompiled": false,
  "events": [
   {
    "step": 0,
@@ -54,7 +56,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x4d5970",
      "fields": {
       "v": {
        "kind": "scalar",
@@ -94,7 +96,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x4d5970",
      "fields": {
       "v": {
        "kind": "scalar",
@@ -135,7 +137,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x4d5970",
      "fields": {
       "v": {
        "kind": "scalar",
@@ -177,7 +179,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x4d5970",
      "fields": {
       "v": {
        "kind": "scalar",
@@ -218,8 +220,8 @@
    "message": "Total never freed: 16 bytes in 1 object(s) (16 bytes in 1 directly lost, 0 bytes in 0 reachable only through those)"
   }
  ],
- "compile_ms": 103.3,
- "trace_ms": 386.4,
+ "compile_ms": 0.3,
+ "trace_ms": 112.7,
  "status": "ok",
  "complete": true,
  "stdout": "",

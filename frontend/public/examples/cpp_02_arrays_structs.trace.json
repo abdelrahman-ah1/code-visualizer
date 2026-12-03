@@ -10,6 +10,8 @@
   "events": 500,
   "output_chars": 8192
  },
+ "compile_cached": true,
+ "compile_precompiled": false,
  "events": [
   {
    "step": 0,
@@ -102,7 +104,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -174,7 +176,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -203,7 +205,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -263,7 +265,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -292,7 +294,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -356,7 +358,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -385,7 +387,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -449,7 +451,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -478,7 +480,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -495,7 +497,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -566,7 +568,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -595,7 +597,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -612,7 +614,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -685,7 +687,8 @@
      "locals": {
       "a": {
        "kind": "ref",
-       "id": "o4"
+       "id": "o1",
+       "cell": 0
       },
       "n": {
        "kind": "scalar",
@@ -703,7 +706,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -732,7 +735,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -749,7 +752,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -769,18 +772,6 @@
        "value": 4
       }
      ]
-    },
-    "o4": {
-     "type": "int",
-     "storage": "stack",
-     "address": "0x7fffffffeac0",
-     "fields": {
-      "value": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 5
-      }
-     }
     }
    },
    "stdout": "",
@@ -834,7 +825,8 @@
      "locals": {
       "a": {
        "kind": "ref",
-       "id": "o4"
+       "id": "o1",
+       "cell": 0
       },
       "n": {
        "kind": "scalar",
@@ -853,7 +845,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -882,7 +874,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -899,7 +891,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -919,18 +911,6 @@
        "value": 4
       }
      ]
-    },
-    "o4": {
-     "type": "int",
-     "storage": "stack",
-     "address": "0x7fffffffeac0",
-     "fields": {
-      "value": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 5
-      }
-     }
     }
    },
    "stdout": "",
@@ -984,7 +964,8 @@
      "locals": {
       "a": {
        "kind": "ref",
-       "id": "o4"
+       "id": "o1",
+       "cell": 0
       },
       "n": {
        "kind": "scalar",
@@ -1003,7 +984,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1032,7 +1013,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1049,7 +1030,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1069,18 +1050,6 @@
        "value": 4
       }
      ]
-    },
-    "o4": {
-     "type": "int",
-     "storage": "stack",
-     "address": "0x7fffffffeac0",
-     "fields": {
-      "value": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 5
-      }
-     }
     }
    },
    "stdout": "",
@@ -1134,7 +1103,8 @@
      "locals": {
       "a": {
        "kind": "ref",
-       "id": "o4"
+       "id": "o1",
+       "cell": 0
       },
       "n": {
        "kind": "scalar",
@@ -1153,7 +1123,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1182,7 +1152,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1199,7 +1169,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1219,18 +1189,6 @@
        "value": 4
       }
      ]
-    },
-    "o4": {
-     "type": "int",
-     "storage": "stack",
-     "address": "0x7fffffffeac0",
-     "fields": {
-      "value": {
-       "kind": "scalar",
-       "type": "int",
-       "value": 5
-      }
-     }
     }
    },
    "stdout": "",
@@ -1307,7 +1265,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1336,7 +1294,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1353,7 +1311,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1445,7 +1403,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1474,7 +1432,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1491,7 +1449,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1583,7 +1541,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1612,7 +1570,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1629,7 +1587,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1721,7 +1679,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1750,7 +1708,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1767,7 +1725,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1843,7 +1801,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1872,7 +1830,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -1889,7 +1847,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -1964,7 +1922,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -1993,7 +1951,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2010,7 +1968,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -2090,7 +2048,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -2119,7 +2077,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2136,7 +2094,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -2221,7 +2179,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -2250,7 +2208,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2267,7 +2225,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -2353,7 +2311,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -2382,7 +2340,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2399,7 +2357,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -2485,7 +2443,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -2514,7 +2472,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2531,7 +2489,7 @@
     "o3": {
      "type": "array",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "element_type": "int",
      "length": 3,
      "items": [
@@ -2617,7 +2575,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -2646,7 +2604,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2665,7 +2623,7 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556b2b0"
+     "address": "0x5e29b0"
     }
    },
    "stdout": "17 4.25\n",
@@ -2732,7 +2690,7 @@
     "o1": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffeac0",
+     "address": "0x7fffffffeaa0",
      "element_type": "int",
      "length": 4,
      "items": [
@@ -2761,7 +2719,7 @@
     "o2": {
      "type": "Point",
      "storage": "stack",
-     "address": "0x7fffffffeab8",
+     "address": "0x7fffffffea98",
      "fields": {
       "x": {
        "kind": "scalar",
@@ -2780,7 +2738,7 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556b2b0"
+     "address": "0x5e29b0"
     }
    },
    "stdout": "17 4.25\n",
@@ -2811,8 +2769,8 @@
    "column": 10
   }
  ],
- "compile_ms": 386.2,
- "trace_ms": 387.8,
+ "compile_ms": 0.2,
+ "trace_ms": 187.4,
  "status": "ok",
  "complete": true,
  "stdout": "17 4.25\n",

@@ -103,8 +103,9 @@ class Supported(unittest.TestCase):
         self.assertEqual(mine["type"], "queue")
 
     def test_huffman_slow_recording_has_neutral_incomplete_message(self):
-        # priority_queue program: about 280 steps, needs more than 2 s on a typical machine.
-        short = run("huffman_priority_queue", timeout=0.6, max_events=2000)
+        # priority_queue program: about 215 steps, about 1 s on a typical machine. 0.3 s cuts it off on any machine,
+        # however fast gdb is (0.6 s was enough to finish once the traced build became static).
+        short = run("huffman_priority_queue", timeout=0.3, max_events=2000)
         self.assertEqual(short["status"], "timeout")
         msg = [d["message"] for d in short["diagnostics"] if d["kind"] == "timeout"][0]
         self.assertIn("capture is incomplete", msg)

@@ -10,6 +10,8 @@
   "events": 500,
   "output_chars": 8192
  },
+ "compile_cached": true,
+ "compile_precompiled": false,
  "events": [
   {
    "step": 0,
@@ -173,7 +175,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -222,7 +224,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -267,7 +269,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -328,7 +330,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -389,7 +391,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -406,7 +408,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -454,7 +456,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -470,7 +472,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -515,7 +517,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -531,7 +533,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -592,7 +594,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -608,7 +610,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -669,7 +671,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -685,7 +687,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -701,7 +703,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -750,7 +752,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -766,7 +768,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -782,7 +784,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -822,7 +824,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -838,7 +840,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -854,7 +856,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -905,7 +907,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -921,7 +923,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -937,7 +939,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -992,7 +994,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1008,7 +1010,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1024,7 +1026,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1079,7 +1081,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1095,7 +1097,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1111,7 +1113,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1166,7 +1168,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1182,7 +1184,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1198,7 +1200,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1253,7 +1255,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1269,7 +1271,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1285,7 +1287,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1340,7 +1342,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1356,7 +1358,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1372,7 +1374,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1416,7 +1418,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1432,7 +1434,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1448,7 +1450,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1492,7 +1494,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1508,7 +1510,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1524,7 +1526,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1568,7 +1570,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1584,7 +1586,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1600,7 +1602,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1644,7 +1646,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1660,7 +1662,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1676,7 +1678,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1720,7 +1722,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1736,7 +1738,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1752,7 +1754,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1796,7 +1798,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1812,7 +1814,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1829,7 +1831,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1872,7 +1874,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1888,7 +1890,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1905,7 +1907,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1944,7 +1946,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1960,7 +1962,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -1976,7 +1978,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2016,7 +2018,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2032,7 +2034,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2048,7 +2050,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2088,7 +2090,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2104,7 +2106,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2120,7 +2122,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2164,7 +2166,7 @@
     "o2": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2d0",
+     "address": "0x5e29d0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2180,7 +2182,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2196,7 +2198,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2242,12 +2244,12 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556b2d0"
+     "address": "0x5e29d0"
     },
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2263,7 +2265,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2303,7 +2305,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2319,7 +2321,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2363,7 +2365,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2379,7 +2381,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2423,7 +2425,7 @@
     "o3": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2f0",
+     "address": "0x5e29f0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2439,7 +2441,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2485,12 +2487,12 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556b2f0"
+     "address": "0x5e29f0"
     },
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2530,7 +2532,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2574,7 +2576,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2619,7 +2621,7 @@
     "o1": {
      "type": "Node",
      "storage": "heap",
-     "address": "0x55555556b2b0",
+     "address": "0x5e29b0",
      "fields": {
       "value": {
        "kind": "scalar",
@@ -2666,7 +2668,7 @@
      "opaque": true,
      "freed": true,
      "storage": "heap",
-     "address": "0x55555556b2b0"
+     "address": "0x5e29b0"
     }
    },
    "stdout": "20 10 30 \n",
@@ -2749,8 +2751,8 @@
   }
  ],
  "diagnostics": [],
- "compile_ms": 365.7,
- "trace_ms": 491.2,
+ "compile_ms": 0.5,
+ "trace_ms": 191.3,
  "status": "ok",
  "complete": true,
  "stdout": "20 10 30 \n",

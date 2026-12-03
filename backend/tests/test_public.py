@@ -2,6 +2,7 @@
 each visitor limited, a short queue when the server is busy, and no start at all without a working sandbox.
 
 Real servers on their own ports, because the limits depend on real connections and client addresses."""
+import gzip
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,7 @@ except ImportError:
     HAVE_SERVER = False
 
 SLOW = "import time\ntime.sleep(1.5)\n"
+BUSY = "x = sum(range(40_000_000))\n"        # slow too, but without the clock, so the repeat-run cache may keep it
 
 
 class Server:
@@ -74,6 +76,17 @@ class Server:
             headers["cookie"] = cookie
         status, _, body = self.request("/api/trace", {"source": source, "timeout": 5}, headers)
         return status, json.loads(body)
+
+    def cached(self, path, body, **headers):
+        """(was it answered from the repeat-run cache, the answer) for one request."""
+        status, got, raw = self.request(path, body, headers)
+        assert status == 200, (status, raw)
+        if got.get("content-encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        return got.get("x-codeviz-cache") == "hit", json.loads(raw)
+
+    def cache(self):
+        return json.loads(self.get("/api/health")[2])["cache"]
 
     def visitor(self):
         """A new browser's cookie, got the way the page gets it when it opens (/api/health)."""
@@ -168,6 +181,53 @@ class Public(unittest.TestCase):
         self.assertEqual((status, body["status"]), (200, "ok"))
         self.assertGreater(time.monotonic() - started, 0.5)
         slow.join()
+
+    def test_repeat_runs_come_from_the_cache(self):
+        s = self.server()
+        run = {"source": "a = [3, 1, 2]\na.sort()\nprint(a)\n", "stdin": "", "pooled": True}
+        first, answer = s.cached("/api/trace", run)
+        again, repeat = s.cached("/api/trace", run)
+        self.assertEqual((first, again, answer["status"]), (False, True, "ok"))
+        self.assertEqual(repeat, answer)
+        self.assertFalse(s.cached("/api/trace", dict(run, stdin="other input"))[0])       # anything else: a new run
+        self.assertFalse(s.cached("/api/trace", dict(run, max_events=100))[0])
+        self.assertFalse(s.cached("/api/trace", dict(run, pooled=False))[0])
+        status, headers, raw = s.request("/api/trace", run, {"accept-encoding": "gzip"})  # sent as kept, compressed once
+        self.assertEqual((status, headers.get("content-encoding"), headers.get("x-codeviz-cache")), (200, "gzip", "hit"))
+        self.assertEqual(json.loads(gzip.decompress(raw)), answer)
+        counted = {"source": "def f(n):\n    return n\nfor i in range(9):\n    f(i)\n"}
+        self.assertEqual([s.cached("/api/count", counted)[0] for _ in range(2)], [False, True])
+        self.assertEqual(s.cache()["hits"], 3)
+
+    def test_runs_that_can_differ_are_never_cached(self):
+        s = self.server()
+        shuffle = {"source": "import random\nprint(random.random())\n"}
+        self.assertEqual([s.cached("/api/trace", shuffle)[0] for _ in range(2)], [False, False])
+        timeout = {"source": "x = sum(range(10 ** 10))\n", "timeout": 0.3}
+        hit, answer = s.cached("/api/trace", timeout)
+        self.assertEqual((hit, answer["status"]), (False, "timeout"))
+        self.assertFalse(s.cached("/api/trace", timeout)[0])
+        self.assertEqual(s.cache()["entries"], 0)
+
+    def test_identical_runs_at_once_share_one_run(self):
+        # A class pressing Run on the same example together: one run, the others wait for it.
+        s = self.server(CODEVIZ_MAX_RUNS="4")
+        answers = []
+        runs = [threading.Thread(target=lambda: answers.append(s.cached("/api/trace", {"source": BUSY})), daemon=True)
+                for _ in range(3)]
+        for run in runs:
+            run.start()
+            time.sleep(0.05)
+        for run in runs:
+            run.join()
+        self.assertEqual(sorted(hit for hit, _ in answers), [False, True, True])
+        self.assertEqual({answer["status"] for _, answer in answers}, {"ok"})
+        self.assertEqual((s.cache()["misses"], s.cache()["waits"]), (1, 2))
+
+    def test_cache_off(self):
+        s = self.server(CODEVIZ_CACHE_MB="0")
+        self.assertEqual([s.cached("/api/trace", {"source": "x = 1\n"})[0] for _ in range(2)], [False, False])
+        self.assertFalse(s.cache()["on"])
 
     def test_does_not_start_without_a_working_sandbox(self):
         s = Server(CODEVIZ_BWRAP="/nonexistent/bwrap")

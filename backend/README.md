@@ -21,7 +21,7 @@ In a second terminal: `cd frontend`, `npm ci`, `npm run dev`, and open http://12
 
 | Request | Answer |
 |---|---|
-| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}}` |
+| `GET /api/health` | `{status, python, max_concurrent_runs, cpp: {available, gpp, gdb, gcov}, public, sandbox, cache: {on, entries, bytes, max_bytes, hits, misses, waits}, warm_workers}` |
 | `GET /api/examples` | `{examples: [{id, title, source, stdin}]}`, from `fixtures/`, `frontend/programs/`, `backend/examples/` |
 | `POST /api/trace` with JSON `{source, stdin?, language?, timeout?, max_events?, start_line?}` | the trace, exactly as `trace_capture.capture()` returns it (`codeviz.trace/1.0`) |
 | `POST /api/count` with JSON `{source, stdin?, language?, timeout?, max_lines?}` | one counting run, no recording: `{status, lines, calls, per_line, functions, ms}` (`trace_capture.count()` for Python, `cpp_trace.count_cpp()` for C++ with gcov). Used by the growth estimate, once per input size |
@@ -43,10 +43,31 @@ Allowed Origins are the Vite dev and preview servers on `127.0.0.1` and `localho
 
 **Counting runs** (`/api/count`) use the same checks and the same limit on runs at once. Status is `ok`, `error` (the program raised, crashed or did not compile), `limit` (more than `max_lines` line runs; Python, default 20 million, at most 50 million), `timeout`, `unsupported` or `worker_error`, again in an HTTP 200. A Python line counts each time it starts; a C++ line count is how often its code ran, from the compiler's own counters (a `--coverage` build run natively, read by the gcov matching the g++). A C++ program's own exit code is reported as `exit_code` and does not make the run fail. Output is discarded.
 
-Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, and is gzip-compressed when the browser accepts it.
+Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`cache;desc=hit` for an answer from the repeat-run cache), and is gzip-compressed when the browser accepts it. With the cache on, answers also carry `X-Codeviz-Cache: hit` or `miss`.
 
 ## Speed and cancelling
 
+- **Repeat-run cache** (`backend/run_cache.py`). The same program with the same input and limits gives the same
+  recording, so a repeat of a `/api/trace` or `/api/count` request is answered from memory: a class example opened by
+  100 students costs one run. Identical requests that arrive while the first is still running wait for it instead of
+  starting their own. Only finished answers are kept (`ok`, `error`, `trace_limit`, `output_limit`, `unsupported`, and
+  `/api/count`'s `limit`), never a `timeout` or `worker_error`. Programs that read the clock or random numbers are
+  always run: in Python an import of `random`, `time`, `datetime`, `secrets`, `uuid` or `os`, a dynamic import, `exec`
+  or `eval`; in C++ a call such as `rand(` or `time(`, or `<random>`, `<chrono>` or `<ctime>`. Answers are kept
+  gzip-compressed and sent as they are to browsers (all accept gzip), least recently used dropped first, within
+  `CODEVIZ_CACHE_MB` (default 64 in public mode, 0 = off in local mode, where a program may read your own files). The
+  cache is in the server's memory, so a restart empties it. A cached answer still counts against a visitor's limits,
+  but needs no run slot. Measured on a public server: a 35-step Python run 59 ms the first time, 1.0 ms after; a
+  1,806-step run 204 ms, then 1.0 ms; a C++ linked list 431 ms, then 1.3 ms.
+- **Warm workers** (`trace_capture.WarmPool`). A Python run used to start a new interpreter in a new sandbox and load
+  the worker's imports, about 30 ms of a 46 ms small run. Now `CODEVIZ_WARM_WORKERS` workers (default 2 in public
+  mode, 0 locally) for recording and as many for counting are started ahead of time, exactly as a run would start them:
+  the same sandbox, their own new temporary folder and session. Each loads its imports and waits on a pipe; a run
+  writes its request into that worker's folder and sends "go", then the worker applies its limits and runs as before,
+  with `/dev/null` put in place of the pipe so the program reads only the request's input. Every worker serves one run
+  and ends, so runs share nothing, and a replacement starts in the background. A worker started under other settings
+  (sandbox mode, environment) is thrown away instead of used. Measured on a public server with the cache off: a 35-step
+  run went from 48 ms to 14 ms, a 1,806-step run from 202 ms to 164 ms, and a counting run from 33 ms to 8 ms.
 - **C++ build cache.** A C++ run compiles the program twice (the traced build and the memory-check build), and the growth
   estimate compiles once per input size. Identical builds are reused: the same source, compiler and flags give the same
   folder (a hash) under the system temporary folder, or `CODEVIZ_BUILD_CACHE`; `CODEVIZ_BUILD_CACHE=off` compiles every
@@ -61,8 +82,17 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, a
   about 10 s of one processor); otherwise the first program that needs one makes it.
 - **Smaller costs per C++ run.** Tool versions are read once per tool instead of every run, the line table read with
   objdump is kept beside a cached build, and finished tools are noticed at once instead of on a 20 ms tick: a repeat run
-  of a small program went from about 500 ms to about 375 ms. What remains is mostly gdb itself (about 50 ms to start,
-  the rest running the program step by step), which cannot be shared between visitors.
+  of a small program went from about 500 ms to about 375 ms.
+- **Statically linked traced build.** gdb spent about 115 ms of every traced run loading and following the shared
+  libraries while the program started (the dynamic loader, libc, libstdc++, libm). The traced build is now linked with
+  `-static`, so there are none: a 4-step program went from 268 ms to 99 ms (120 ms through a sandboxed public
+  server), and the linked-list example from 431 ms to 184 ms through that server. The program's own debug information
+  is unchanged, and the libraries' code inside it has none, as before. gdb used to load
+  libstdc++'s own printers (which draw strings, vectors, maps...) along with the shared libstdc++; the worker now
+  registers them itself, from the folder libstdc++'s auto-load script names. The memory-check build stays dynamic (the
+  sanitizers need it). A program that reads memory after freeing it, or an uninitialised array, may show different
+  garbage than before: that value was never defined. What remains is mostly gdb itself (about 50 ms to start, the rest
+  running the program step by step).
 - **Compact answers.** With `pooled: true` (the page always asks), a recording is sent in the compact form
   (`node-pool/2` or `/3`, `TRACE_FORMAT.md`) when that is smaller, for both languages; otherwise in the plain form. The
   Python recorder writes the compact form as it runs; a C++ recording is converted after the run (`trace_pool.py`). Over
@@ -134,6 +164,8 @@ What public mode (`CODEVIZ_PUBLIC=1`) changes:
 | When all are busy | 429 at once | waits up to `CODEVIZ_QUEUE_SECONDS` (20) for a slot, then 429 |
 | Per visitor (one browser) | no limit | `CODEVIZ_RUNS_PER_CLIENT` (2) at once, `CODEVIZ_RUNS_PER_MINUTE` (60); then 429 `busy` / `rate_limited` |
 | Per network address | no limit | `CODEVIZ_RUNS_PER_ADDRESS` (32) at once, `CODEVIZ_RUNS_PER_ADDRESS_MINUTE` (600); then 429 `busy` / `rate_limited` |
+| Repeat-run cache (`CODEVIZ_CACHE_MB`) | off | 64 MB ([Speed and cancelling](#speed-and-cancelling)) |
+| Warm Python workers (`CODEVIZ_WARM_WORKERS`) | 0 | 2 for recording, 2 for counting |
 | Frontend | the Vite dev or preview server | `frontend/dist` (or `CODEVIZ_STATIC`) from the same address |
 | Headers | | `nosniff`, `no-referrer`, no framing |
 

@@ -1,12 +1,17 @@
 """Local-only trace launcher. Run trusted programs, never public submissions."""
 import argparse
+import atexit
+import contextlib
 import json
+import logging
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import select
 
@@ -66,6 +71,191 @@ def _kill_group(proc):
         proc.kill()   # Windows: no process groups here; only the worker itself is ended
 
 
+class WarmPool:
+    """Workers started ahead of time, so a run does not wait for a new interpreter and the worker's imports (about 30 ms
+    of a 46 ms small run). Each one is started exactly as a cold worker (the same sandbox, a fresh temporary folder of its
+    own, its own session), loads its imports, and then waits on a pipe. A run writes its request into that worker's
+    folder and sends "go"; the worker then reads the request, applies its limits and runs, as before. Every worker serves
+    one run and ends, so runs share nothing; a replacement starts in the background as soon as one is taken.
+
+    Off unless keep_warm() is called (the backend does in public mode). A worker started under other settings (the
+    sandbox mode, the environment) is thrown away instead of used.
+
+    One long-lived thread per pool starts the workers. It must outlive them: the sandbox ends a worker when the thread
+    that started it ends (bwrap --die-with-parent follows the starting thread, not the whole process), so a worker
+    started by a short-lived thread could be killed in the middle of a run."""
+    def __init__(self, script, prefix):
+        self.script, self.prefix = script, prefix
+        self.size = 0
+        self.lock = threading.Lock()
+        self.wake = threading.Condition(self.lock)
+        self.ready = []          # (signature, process, folder, log file)
+        self.starting = 0
+        self.failed = False      # the last start failed: wait for the next take() or resize() before trying again
+        self.keeper = None
+
+    @staticmethod
+    def signature():
+        return (sandbox.mode(), sandbox.active(), sys.executable, tuple(sorted(_child_env().items())))
+
+    def take(self):
+        """A waiting worker (signature, process, folder, log file), or None: start a cold one."""
+        if self.size <= 0:
+            return None
+        found, stale, now = None, [], self.signature()
+        with self.lock:
+            while self.ready and found is None:
+                entry = self.ready.pop()
+                if entry[0] == now and entry[1].poll() is None:
+                    found = entry
+                else:
+                    stale.append(entry)
+        for entry in stale:
+            self.discard(entry)
+        self.fill_later()
+        return found
+
+    def fill_later(self):
+        """Have the keeper thread top the pool up (it is started here the first time)."""
+        with self.lock:
+            self.failed = False
+            if self.keeper is None or not self.keeper.is_alive():
+                self.keeper = threading.Thread(target=self.keep, name="codeviz-warm-workers", daemon=True)
+                self.keeper.start()
+            self.wake.notify()
+
+    def keep(self):
+        while True:
+            with self.lock:
+                while self.failed or len(self.ready) + self.starting >= self.size:
+                    self.wake.wait()
+                self.starting += 1
+            entry, extra = None, None
+            try:
+                entry = self.start()
+            except Exception:                       # the sandbox stopped working, no disk...: runs start cold instead
+                logging.getLogger("codeviz.trace").warning("Could not start a warm worker", exc_info=True)
+            finally:
+                with self.lock:
+                    self.starting -= 1
+                    if entry is None:
+                        self.failed = True
+                    elif len(self.ready) < self.size:
+                        self.ready.append(entry)
+                    else:
+                        extra = entry               # stopped or made smaller meanwhile
+            if extra is not None:
+                self.discard(extra)
+
+    def start(self):
+        root = Path(tempfile.mkdtemp(prefix=self.prefix))
+        log = (root / "worker.log").open("wb")
+        try:
+            proc = subprocess.Popen(
+                sandbox.wrap([sys.executable, "-I", str(self.script), "--wait", str(root)], writable=[root],
+                             readable=[self.script], cwd=root), cwd=root,
+                env=_child_env(), stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=(os.name == "posix"))
+        except BaseException:
+            log.close()
+            shutil.rmtree(root, ignore_errors=True)
+            raise
+        return self.signature(), proc, root, log
+
+    @staticmethod
+    def discard(entry):
+        _, proc, root, log = entry
+        try:
+            _kill_group(proc)
+        finally:
+            proc.wait()
+            with contextlib.suppress(OSError):
+                proc.stdin.close()
+            log.close()
+            shutil.rmtree(root, ignore_errors=True)
+
+    def resize(self, size):
+        with self.lock:
+            self.size = max(0, int(size))
+            extra = self.ready[self.size:]
+            del self.ready[self.size:]
+        for entry in extra:
+            self.discard(entry)
+        if self.size:
+            self.fill_later()
+
+
+_POOLS = {}
+
+
+def _pool(script):
+    script = Path(__file__).with_name(script).resolve()
+    if script not in _POOLS:
+        _POOLS[script] = WarmPool(script, "codeviz-count-" if script.name == "count_worker.py" else "codeviz-")
+    return _POOLS[script]
+
+
+def keep_warm(size):
+    """Keep `size` recording workers and `size` counting workers started and waiting (0 stops). See WarmPool."""
+    for script in ("worker.py", "count_worker.py"):
+        _pool(script).resize(size)
+
+
+@atexit.register
+def _stop_warm():
+    for pool in _POOLS.values():
+        pool.resize(0)
+
+
+def _child_env():
+    # A fresh interpreter, temp cwd, no inherited PYTHONPATH or secret env vars.
+    return {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
+
+
+@contextlib.contextmanager
+def _worker_run(script, request, timeout, cancel, prefix):
+    """Run one worker to its end, its time limit or a cancel, and yield (its folder, its process, timed out?). The folder
+    is removed afterwards. A waiting warm worker is used when there is one (WarmPool), else a new one is started."""
+    pool = _pool(script)
+    warm = pool.take()
+    root = warm[2] if warm else Path(tempfile.mkdtemp(prefix=prefix))
+    try:
+        (root / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        if warm:
+            proc, log = warm[1], warm[3]
+            try:
+                proc.stdin.write(b"go\n")
+                proc.stdin.flush()
+            except OSError:
+                pass                                # it ended meanwhile: no result, reported as a worker error
+            finally:
+                with contextlib.suppress(OSError):
+                    proc.stdin.close()
+        else:
+            # This is process separation, NOT a security boundary (sandbox.py adds the boundary where it works).
+            log = (root / "worker.log").open("wb")
+            try:
+                proc = subprocess.Popen(
+                    sandbox.wrap([sys.executable, "-I", str(pool.script), str(root)], writable=[root], readable=[pool.script],
+                                 cwd=root), cwd=root,
+                    env=_child_env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                    start_new_session=(os.name == "posix"),
+                )
+            except BaseException:
+                log.close()
+                raise
+        try:
+            timed_out = not _wait_or_cancel(proc, timeout, cancel)
+            try:
+                _kill_group(proc)   # also ends anything the program left running
+            finally:
+                proc.wait()
+        finally:
+            log.close()
+        yield root, proc, timed_out
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_json=False, pooled=False, start_line=None, cancel=None):
     """as_json=True returns the same trace as a JSON string, splicing the worker's event lines
     without parsing and re-encoding them (the server only forwards it)."""
@@ -77,29 +267,9 @@ def capture(source, stdin="", timeout=2.0, max_events=500, max_output=8192, as_j
         raise ValueError("Limits out of range")
     if start_line is not None and not 1 <= start_line <= 100000:
         raise ValueError("Start line out of range")
-    worker = Path(__file__).with_name("worker.py").resolve()
-    timed_out = False
-    with tempfile.TemporaryDirectory(prefix="codeviz-") as folder:
-        root = Path(folder)
-        (root / "request.json").write_text(json.dumps({
-            "source": source, "stdin": stdin, "max_events": max_events,
-            "max_output": max_output,
-            "cpu_seconds": int(timeout) + 2, "pooled": bool(pooled and as_json), "start_line": start_line,
-        }), encoding="utf-8")
-        # A fresh interpreter, temp cwd, no inherited PYTHONPATH or secret env vars.
-        # This is process separation, NOT a security boundary.
-        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
-        with (root / "worker.log").open("wb") as log:
-            proc = subprocess.Popen(
-                sandbox.wrap([sys.executable, "-I", str(worker), str(root)], writable=[root], readable=[worker], cwd=root), cwd=root,
-                env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                start_new_session=(os.name == "posix"),
-            )
-            timed_out = not _wait_or_cancel(proc, timeout, cancel)
-            try:
-                _kill_group(proc)   # also ends anything the program left running
-            finally:
-                proc.wait()
+    request = {"source": source, "stdin": stdin, "max_events": max_events, "max_output": max_output,
+               "cpu_seconds": int(timeout) + 2, "pooled": bool(pooled and as_json), "start_line": start_line}
+    with _worker_run("worker.py", request, timeout, cancel, "codeviz-") as (root, proc, timed_out):
         events = []
         raw_lines = []
         stream = root / "events.jsonl"
@@ -210,22 +380,9 @@ def count(source, stdin="", timeout=5.0, max_lines=20_000_000, cancel=None):
         raise ValueError("Input exceeds 8 KiB")
     if not 0.05 <= timeout <= 10 or not 1 <= max_lines <= MAX_COUNT_LINES:
         raise ValueError("Limits out of range")
-    worker = Path(__file__).with_name("count_worker.py").resolve()
     started = time.perf_counter()
-    with tempfile.TemporaryDirectory(prefix="codeviz-count-") as folder:
-        root = Path(folder)
-        (root / "request.json").write_text(json.dumps({"source": source, "stdin": stdin, "max_lines": max_lines,
-                                                       "cpu_seconds": int(timeout) + 2}), encoding="utf-8")
-        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "LANG") if k in os.environ}
-        with (root / "worker.log").open("wb") as log:
-            proc = subprocess.Popen(sandbox.wrap([sys.executable, "-I", str(worker), str(root)], writable=[root], readable=[worker], cwd=root),
-                                    cwd=root, env=env,
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=(os.name == "posix"))
-            timed_out = not _wait_or_cancel(proc, timeout, cancel)
-            try:
-                _kill_group(proc)
-            finally:
-                proc.wait()
+    request = {"source": source, "stdin": stdin, "max_lines": max_lines, "cpu_seconds": int(timeout) + 2}
+    with _worker_run("count_worker.py", request, timeout, cancel, "codeviz-count-") as (root, proc, timed_out):
         result_file = root / "result.json"
         if cancel is not None and cancel.is_set():
             result = {"status": "worker_error", "error": {"type": "Cancelled"}}
