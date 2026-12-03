@@ -82,8 +82,16 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...` (`
   about 10 s of one processor); otherwise the first program that needs one makes it.
 - **Smaller costs per C++ run.** Tool versions are read once per tool instead of every run, the line table read with
   objdump is kept beside a cached build, and finished tools are noticed at once instead of on a 20 ms tick: a repeat run
-  of a small program went from about 500 ms to about 375 ms. What remains is mostly gdb itself (about 50 ms to start,
-  the rest running the program step by step), which cannot be shared between visitors.
+  of a small program went from about 500 ms to about 375 ms.
+- **Statically linked traced build.** gdb spent about 115 ms of every traced run loading and following the shared
+  libraries while the program started (the dynamic loader, libc, libstdc++, libm). The traced build is now linked with
+  `-static`, so there are none: a 4-step program went from 268 ms to 99 ms (120 ms through a sandboxed public server), and the linked-list example from 431 ms to 184 ms through that server. The
+  program's own debug information is unchanged, and the libraries' code inside it has none, as before. gdb used to load
+  libstdc++'s own printers (which draw strings, vectors, maps...) along with the shared libstdc++; the worker now
+  registers them itself, from the folder libstdc++'s auto-load script names. The memory-check build stays dynamic (the
+  sanitizers need it). A program that reads memory after freeing it, or an uninitialised array, may show different
+  garbage than before: that value was never defined. What remains is mostly gdb itself (about 50 ms to start, the rest
+  running the program step by step).
 - **Compact answers.** With `pooled: true` (the page always asks), a recording is sent in the compact form
   (`node-pool/2` or `/3`, `TRACE_FORMAT.md`) when that is smaller, for both languages; otherwise in the plain form. The
   Python recorder writes the compact form as it runs; a C++ recording is converted after the run (`trace_pool.py`). Over

@@ -10,6 +10,8 @@
   "events": 500,
   "output_chars": 8192
  },
+ "compile_cached": true,
+ "compile_precompiled": false,
  "events": [
   {
    "step": 0,
@@ -244,7 +246,7 @@
     "o1": {
      "type": "untyped block",
      "storage": "heap",
-     "address": "0x55555556b350",
+     "address": "0x4e6a10",
      "element_type": "byte",
      "length": 32,
      "items": [
@@ -426,8 +428,8 @@
    "line": 3
   }
  ],
- "compile_ms": 224.4,
- "trace_ms": 410.2,
+ "compile_ms": 0.2,
+ "trace_ms": 152.3,
  "status": "error",
  "complete": true,
  "stdout": "",

@@ -10,6 +10,8 @@
   "events": 500,
   "output_chars": 8192
  },
+ "compile_cached": true,
+ "compile_precompiled": false,
  "events": [
   {
    "step": 0,
@@ -71,7 +73,7 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     }
    },
@@ -100,7 +102,7 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     }
    },
@@ -133,7 +135,7 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     }
    },
@@ -170,7 +172,7 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     }
    },
@@ -212,13 +214,13 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     },
     "o2": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffead0",
+     "address": "0x7fffffffeab0",
      "element_type": "char",
      "length": 16,
      "items": [
@@ -265,32 +267,32 @@
       {
        "kind": "scalar",
        "type": "char",
-       "value": -32
+       "value": -104
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": "Z"
+       "value": 17
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -2
+       "value": "K"
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -9
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -1
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": 127
+       "value": 0
       },
       {
        "kind": "scalar",
@@ -343,13 +345,13 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     },
     "o2": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffead0",
+     "address": "0x7fffffffeab0",
      "element_type": "char",
      "length": 16,
      "items": [
@@ -396,32 +398,32 @@
       {
        "kind": "scalar",
        "type": "char",
-       "value": -32
+       "value": -104
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": "Z"
+       "value": 17
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -2
+       "value": "K"
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -9
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -1
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": 127
+       "value": 0
       },
       {
        "kind": "scalar",
@@ -474,13 +476,13 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     },
     "o2": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffead0",
+     "address": "0x7fffffffeab0",
      "element_type": "char",
      "length": 16,
      "items": [
@@ -527,32 +529,32 @@
       {
        "kind": "scalar",
        "type": "char",
-       "value": -32
+       "value": -104
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": "Z"
+       "value": 17
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -2
+       "value": "K"
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -9
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -1
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": 127
+       "value": 0
       },
       {
        "kind": "scalar",
@@ -605,13 +607,13 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     },
     "o2": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffead0",
+     "address": "0x7fffffffeab0",
      "element_type": "char",
      "length": 16,
      "items": [
@@ -658,32 +660,32 @@
       {
        "kind": "scalar",
        "type": "char",
-       "value": -32
+       "value": -104
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": "Z"
+       "value": 17
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -2
+       "value": "K"
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -9
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -1
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": 127
+       "value": 0
       },
       {
        "kind": "scalar",
@@ -736,13 +738,13 @@
     "o1": {
      "type": "_IO_FILE",
      "storage": "heap",
-     "address": "0x5555555592a0",
+     "address": "0x4b3920",
      "opaque": true
     },
     "o2": {
      "type": "array",
      "storage": "stack",
-     "address": "0x7fffffffead0",
+     "address": "0x7fffffffeab0",
      "element_type": "char",
      "length": 16,
      "items": [
@@ -789,32 +791,32 @@
       {
        "kind": "scalar",
        "type": "char",
-       "value": -32
+       "value": -104
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": "Z"
+       "value": 17
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -2
+       "value": "K"
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -9
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": -1
+       "value": 0
       },
       {
        "kind": "scalar",
        "type": "char",
-       "value": 127
+       "value": 0
       },
       {
        "kind": "scalar",
@@ -840,8 +842,8 @@
   }
  ],
  "diagnostics": [],
- "compile_ms": 62.7,
- "trace_ms": 307.9,
+ "compile_ms": 0.3,
+ "trace_ms": 153.4,
  "status": "ok",
  "complete": true,
  "stdout": "lines in notes.txt: 1\n",
