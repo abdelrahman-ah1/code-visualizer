@@ -547,13 +547,18 @@ async def run_cancellable(request: Request, work):
 
 
 COMPARE_BELOW = 2_000_000
+ALWAYS_COMPARE_BELOW = 64_000
 
 
 def smaller_python(compact):
     """The Python recorder writes the compact form while it runs. For a run whose visible state is a few numbers there is
-    nothing to share and the compact form is no smaller, so send the plain one then. Only compact texts under 2 MB are
-    compared (rebuilding the plain form costs about 10 ms per MB); a larger one has state to share and wins."""
+    nothing to share and the compact form is no smaller, so send the plain one then. Rebuilding the plain form to compare
+    costs about 10 ms per MB of it (35 ms for the 1,806-step loop example), so it is done only when the answer is in
+    doubt: a small text, or a run without heap objects (only frames to share, and those change at every step). A run with
+    heap objects shares them between steps, and its compact form was the shorter one in every example (2-6 times)."""
     if len(compact) >= COMPARE_BELOW:
+        return compact
+    if len(compact) >= ALWAYS_COMPARE_BELOW and '"node_pool":[]' not in compact:   # quotes inside strings are escaped
         return compact
     try:
         plain = json.dumps(trace_pool.decode(json.loads(compact)), ensure_ascii=True, allow_nan=False, separators=(",", ":"))
