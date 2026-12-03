@@ -492,9 +492,13 @@ STD_FLAGS = ["-std=c++17", "-g", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIO
 # that folder, so the debug information names its main.cpp, and gdb (which matches the user's file by that path) sees
 # the same file in every run that reuses it. Runs never write there: input, output and the recording stay in each run's
 # own temporary folder (a coverage build's counters too, through GCOV_PREFIX). One lock file per kind of build makes two
-# runs of the same program wait for one compile instead of racing. The oldest folders are removed beyond BUILD_CACHE_MAX.
+# runs of the same program wait for one compile instead of racing. The oldest folders are removed beyond BUILD_CACHE_MAX,
+# and any folder not used for BUILD_CACHE_HOURS (CODEVIZ_BUILD_CACHE_HOURS, 24): each holds a program's source, and the
+# privacy page (backend/pages/privacy.html) promises it is gone after a day without use.
 # CODEVIZ_BUILD_CACHE picks the folder; CODEVIZ_BUILD_CACHE=off compiles every time, as before.
 BUILD_CACHE_MAX = 64
+BUILD_CACHE_HOURS = float(os.environ.get("CODEVIZ_BUILD_CACHE_HOURS") or 24)
+_last_sweep = [0.0]
 # The traced build is linked statically: gdb then has no shared libraries to load and follow while the program starts
 # (the dynamic loader, libc, libstdc++, libm), which took about 115 ms of every traced run. The program's own debug
 # information is the same; the libraries' code inside it has none, as before. gold links it about 70 ms faster than
@@ -515,13 +519,16 @@ def build_cache_dir():
 
 
 def _evict(cache, keep):
+    _last_sweep[0] = time.monotonic()
     try:
-        entries = sorted((e for e in cache.iterdir() if e.is_dir() and e.name != keep and not e.name.startswith("pch-")),
-                         key=lambda e: e.stat().st_mtime)
+        entries = sorted(((e.stat().st_mtime, e) for e in cache.iterdir()
+                          if e.is_dir() and e.name != keep and not e.name.startswith("pch-")), key=lambda x: x[0])
     except OSError:
         return
-    for old in entries[:max(0, len(entries) + 1 - BUILD_CACHE_MAX)]:
-        shutil.rmtree(old, ignore_errors=True)
+    unused = time.time() - BUILD_CACHE_HOURS * 3600
+    old = [e for used, e in entries if used < unused]
+    for folder in old + [e for _, e in entries[:max(0, len(entries) + 1 - BUILD_CACHE_MAX)]]:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # Precompiled <bits/stdc++.h>. It pulls in the whole standard library, and compiling it takes about a second, every time
@@ -618,6 +625,8 @@ def build(gpp, source, kind, env, scratch, cancel=None):
         try:
             folder.mkdir(parents=True, exist_ok=True)
             os.utime(folder)                                  # recently used: kept by _evict
+            if time.monotonic() - _last_sweep[0] > 60:        # builds unused for a day go even when nothing new is built
+                _evict(cache, key)
         except OSError:
             folder = scratch
     if folder != scratch:

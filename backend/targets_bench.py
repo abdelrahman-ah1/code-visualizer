@@ -90,12 +90,15 @@ class Server:
             empty.mkdir()
             (empty / "index.html").write_text("<!doctype html><title>Code Visualizer</title>")
             full["CODEVIZ_STATIC"] = str(empty)
-        self.proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1",
-                                      "--port", str(self.port), "--no-access-log"],
-                                     cwd=ROOT, env=full, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        # The log (one line per run, as deployed) goes to a file: a pipe nobody reads would stop the server when full.
+        self.log = Path(self.folder) / "server.log"
+        with open(self.log, "wb") as log:
+            self.proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1",
+                                          "--port", str(self.port), "--no-access-log"],
+                                         cwd=ROOT, env=full, stdout=subprocess.DEVNULL, stderr=log)
         for _ in range(200):
             if self.proc.poll() is not None:
-                raise SystemExit("The server did not start:\n" + self.proc.stderr.read().decode())
+                raise SystemExit("The server did not start:\n" + self.log.read_text(errors="replace"))
             try:
                 self.health = json.loads(self.request("/api/health")[1])
                 break
