@@ -53,6 +53,16 @@ Every trace response carries `Server-Timing: capture;dur=..., encode;dur=...`, a
   time. The 64 most recently used builds are kept. Measured: a 5-step program went from 750 ms to about 340 ms on its
   second run, and a growth count from 109 ms to 44 ms. Each run still has its own folder for input, output and the
   recording; a coverage build's counters go there too (`GCOV_PREFIX`), so runs of one build never share counters.
+- **Precompiled `<bits/stdc++.h>`.** Contest-style programs include the whole standard library, which took about a
+  second to compile for every new program. It is compiled once per compiler and kind of build (traced, memory check,
+  counting) into the build cache folder (`pch-*`, about 110 MB each) and used only by programs that include it
+  themselves, so what compiles does not change (a test checks the recording is identical). A new program with it went
+  from about 2.7 s to about 1.0 s. Public mode makes them in the background at start (`CODEVIZ_WARM=1/0` overrides;
+  about 10 s of one processor); otherwise the first program that needs one makes it.
+- **Smaller costs per C++ run.** Tool versions are read once per tool instead of every run, the line table read with
+  objdump is kept beside a cached build, and finished tools are noticed at once instead of on a 20 ms tick: a repeat run
+  of a small program went from about 500 ms to about 375 ms. What remains is mostly gdb itself (about 50 ms to start,
+  the rest running the program step by step), which cannot be shared between visitors.
 - **C++ time limit.** Without a `timeout`, C++ gets 5 s up to 500 steps and 10 s above, so a long run stops at its step
   limit, not its time limit (2,000 steps take about 4.5 s under gdb).
 - **Cancelling.** When the browser drops a `/api/trace` or `/api/count` request (Cancel, a closed tab, a reload), the
