@@ -161,9 +161,8 @@ sudo /opt/codeviz/deploy/update.sh
   `python3 deploy/smoke.py https://runsight.tech --https`. Every check should pass, and it notes that runs need the
   visitor check.
 
-If the site shows a Cloudflare error page: error 1033 means the tunnel is not connected (check the token in step 6
-and `sudo docker ps` shows a `cloudflared` container); error 502 means the tunnel works but the app is not ready
-(run `update.sh --status`).
+If the site shows a Cloudflare 502 or 1033 error, the tunnel is down: run `sudo docker logs codeviz-cloudflared-1`,
+and check the token (step 6) and the public hostname (`caddy:8080`).
 
 ## 9. Add the Cloudflare rate limit
 
