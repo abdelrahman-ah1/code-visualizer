@@ -235,6 +235,19 @@ sudo docker rm -f codeviz-loadtest
 - [ ] To confirm the 2-core pilot size instead, run the same test with `--rate 4.5` (1.5×). This passed in testing.
 - [ ] Resize the server back to 2 vCPUs afterwards, because the larger size uses the credit much faster.
 
+**Result on the live server, Dec 4, 2026** (B4als_v2: 4 burstable AMD vCPUs, 8 GiB, the largest size the student
+quota allows; CPU credit was not exhausted):
+
+| Rate | Runs | ok | Python p95 | C++ p95 | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 9/s (3× peak) | 552 | 93.5% (36 busy) | 6.96 s | 8.91 s | FAIL |
+| 6/s (2×) | 360 | 100% | 0.95 s | 2.21 s | PASS |
+| 4.5/s (1.5×) | 257 | 100% | 0.06 s | 1.64 s | PASS |
+
+The 3× test passed earlier on a 4-core development machine; this size has about half its computing power. Gate 2's
+3× target needs a non-burstable 4-core size, or Gate 2 accepts 2× for the pilot. (Two earlier 4.5/s and 6/s runs
+with the default seed were all cache hits and do not count; the load test now picks a new seed each time.)
+
 ## 12. Gate 2, part 2: the pilot class
 
 - [ ] Choose one course section and agree on a date with the instructor.
