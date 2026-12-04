@@ -245,16 +245,16 @@ quota allows; CPU credit was not exhausted):
 | 4.5/s (1.5×) | 257 | 100% | 0.06 s | 1.64 s | PASS |
 
 The 3× test passed earlier on a 4-core development machine; this size has about half its computing power. Gate 2's
-3× target needs a non-burstable 4-core size. **Decision (Dec 4, 2026): Gate 2 accepts the 2× result, and the pilot
-runs on B4als_v2.** The 3× test stays open for after the pilot (a bigger server, or cheaper C++ steps in Phase 4). (Two earlier 4.5/s and 6/s runs
+3× target needs a non-burstable 4-core size. **Decision (Dec 4, 2026): Gate 2 accepts the 2× result. The server is not
+resized for the pilot**; it stays on its current size, which can handle less than the B4als_v2 measured here, so keep
+`sudo deploy/pause.sh cpp` ready during the class. The 3× test stays open for after the pilot (a bigger server, or cheaper C++ steps in Phase 4). (Two earlier 4.5/s and 6/s runs
 with the default seed were all cache hits and do not count; the load test now picks a new seed each time.)
 
 ## 12. Gate 2, part 2: the pilot class
 
 - [ ] Choose one course section and agree on a date with the instructor.
 - [ ] A day before the class:
-  - Resize the VM to **B4als_v2** (Stop, Size, Resize, Start; about $4 a day), then deploy the latest version:
-    `cd /opt/codeviz && sudo deploy/update.sh --pull`.
+  - Deploy the latest version: `cd /opt/codeviz && sudo deploy/update.sh --pull`.
   - Check that Better Stack is green and that a test alert reached you.
   - Open the site on a phone and on a lab computer.
   - Keep `sudo deploy/pause.sh cpp` ready in case the server becomes overloaded.
@@ -263,7 +263,6 @@ with the default seed were all cache hits and do not count; the load test now pi
 - [ ] Afterwards:
   - Collect short feedback from the students and the instructor (a 3–5 question form is enough).
   - Note the uptime from Better Stack, the error reports from Sentry and any "busy" refusals.
-- [ ] Resize back to **B2ts_v2** after the class.
 - [ ] Gate 2 passes when the pilot class is done (the 2× load test has passed). Then open the site to everyone.
 
 ## 13. Routine work after launch
