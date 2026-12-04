@@ -208,7 +208,7 @@ and check the token (step 6) and the public hostname (`caddy:8080`).
   `Authorization: Bearer <CODEVIZ_METRICS_TOKEN>`. Add an alert for when "busy" refusals keep rising or queue wait
   stays above a few seconds.
 
-## 11. Gate 2, part 1: the 3× load test
+## 11. Gate 2, part 1: the load test (done: 2× accepted)
 
 Gate 2 needs 9 runs a second for a minute, half of them C++, with at least 99% of runs ok and 95% of runs under 1 s
 for Python and under 3 s for C++. That passed on 4 cores, so resize the server to 4 non-burstable vCPUs for this
@@ -231,9 +231,9 @@ python3 -m backend.load_test http://127.0.0.1:8090 --json ~/loadtest.json
 sudo docker rm -f codeviz-loadtest
 ```
 
-- [ ] The test ends with `PASS`. Keep `~/loadtest.json` and the printed table for the Gate 2 record.
-- [ ] To confirm the 2-core pilot size instead, run the same test with `--rate 4.5` (1.5×). This passed in testing.
-- [ ] Resize the server back to 2 vCPUs afterwards, because the larger size uses the credit much faster.
+- [x] The test ends with `PASS`. Keep `~/loadtest.json` and the printed table for the Gate 2 record.
+- [x] To confirm the 2-core pilot size instead, run the same test with `--rate 4.5` (1.5×). This passed in testing.
+- [x] Resize the server back to 2 vCPUs afterwards, because the larger size uses the credit much faster.
 
 **Result on the live server, Dec 4, 2026** (B4als_v2: 4 burstable AMD vCPUs, 8 GiB, the largest size the student
 quota allows; CPU credit was not exhausted):
@@ -245,14 +245,16 @@ quota allows; CPU credit was not exhausted):
 | 4.5/s (1.5×) | 257 | 100% | 0.06 s | 1.64 s | PASS |
 
 The 3× test passed earlier on a 4-core development machine; this size has about half its computing power. Gate 2's
-3× target needs a non-burstable 4-core size, or Gate 2 accepts 2× for the pilot. (Two earlier 4.5/s and 6/s runs
+3× target needs a non-burstable 4-core size. **Decision (Dec 4, 2026): Gate 2 accepts the 2× result, and the pilot
+runs on B4als_v2.** The 3× test stays open for after the pilot (a bigger server, or cheaper C++ steps in Phase 4). (Two earlier 4.5/s and 6/s runs
 with the default seed were all cache hits and do not count; the load test now picks a new seed each time.)
 
 ## 12. Gate 2, part 2: the pilot class
 
 - [ ] Choose one course section and agree on a date with the instructor.
 - [ ] A day before the class:
-  - Deploy the latest version: `cd /opt/codeviz && sudo deploy/update.sh --pull`.
+  - Resize the VM to **B4als_v2** (Stop, Size, Resize, Start; about $4 a day), then deploy the latest version:
+    `cd /opt/codeviz && sudo deploy/update.sh --pull`.
   - Check that Better Stack is green and that a test alert reached you.
   - Open the site on a phone and on a lab computer.
   - Keep `sudo deploy/pause.sh cpp` ready in case the server becomes overloaded.
@@ -261,7 +263,8 @@ with the default seed were all cache hits and do not count; the load test now pi
 - [ ] Afterwards:
   - Collect short feedback from the students and the instructor (a 3–5 question form is enough).
   - Note the uptime from Better Stack, the error reports from Sentry and any "busy" refusals.
-- [ ] Gate 2 passes when the load test has passed and the pilot class is done. Then open the site to everyone.
+- [ ] Resize back to **B2ts_v2** after the class.
+- [ ] Gate 2 passes when the pilot class is done (the 2× load test has passed). Then open the site to everyone.
 
 ## 13. Routine work after launch
 

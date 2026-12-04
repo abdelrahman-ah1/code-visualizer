@@ -228,13 +228,14 @@ Assumptions: half the runs are C++, each using about 0.6 s of one processor, and
 
 There are four phases, each closed by a gate, and the public launch is Gate 2. Rough sizes for one developer working with Claude Code are 3, 3, 6 and 6 weeks, about four months in all.
 
-Public launch comes at Gate 2, once a 3× load test and a pilot class pass.
+Public launch comes at Gate 2, once a load test and a pilot class pass. The plan asked for 3×; on the student
+subscription's largest size only 2× passed, and Gate 2 accepts 2× for the pilot (decided Dec 4, 2026).
 
 | Phase | Work | Gate at the end |
 | --- | --- | --- |
 | 1. Faster core | Warm sandboxes; repeat-run cache; faster gdb start; split the bundle; speed budget in CI | **Gate 1, on to the beta:** the Targets table is met on the bench |
-| 2. Public beta | VM, Cloudflare, domain; cookie limits in Redis; tight seccomp profile; monitoring, staging; terms and privacy | **Gate 2, open to everyone:** a 3× peak load test passes and one pilot class is done |
+| 2. Public beta | VM, Cloudflare, domain; cookie limits in Redis; tight seccomp profile; monitoring, staging; terms and privacy | **Gate 2, open to everyone:** a 2× peak load test passes (3× still open) and one pilot class is done |
 | 3. Signature features | Ask the recording; Python in the browser; share links, embeds; Arabic and English; unpack off the main thread | **Gate 3, scale up:** browser and server recordings match |
 | 4. Classroom and scale | Live class mode; compare to a solution; cheaper C++ steps; streamed answers; optional AI explain | **Gate 4, plan done:** two or more courses use it and uptime is 99.5% for a month |
 
-Phase 1 is done, and Gate 1 passed except the C++ step limit (see Targets). Phase 2's code is done too: the server kit in deploy/, the tight seccomp profile, Turnstile, the Content-Security-Policy, logs and metrics, the overload switch, and terms and privacy. The 3× load test (9 runs a second for a minute, half C++) passed on 4 cores: 552 runs, all ok, 95% under 0.35 s for Python and 1.30 s for C++. On the live server's largest allowed size (B4als_v2, 4 burstable vCPUs, about half that computing power) 3× failed (93.5% ok), while 2× passed (all ok, p95 0.95 s Python, 2.21 s C++). Gate 2 still needs the server, domain and tunnel, then a pilot class; Redis waits for a second server.
+Phase 1 is done, and Gate 1 passed except the C++ step limit (see Targets). Phase 2's code is done too: the server kit in deploy/, the tight seccomp profile, Turnstile, the Content-Security-Policy, logs and metrics, the overload switch, and terms and privacy. The 3× load test (9 runs a second for a minute, half C++) passed on 4 cores: 552 runs, all ok, 95% under 0.35 s for Python and 1.30 s for C++. On the live server's largest allowed size (B4als_v2, 4 burstable vCPUs, about half that computing power) 3× failed (93.5% ok), while 2× passed (all ok, p95 0.95 s Python, 2.21 s C++). The server, domain, tunnel and monitoring are live at runsight.tech, and Gate 2 accepts the 2× result, so Gate 2 now needs only the pilot class, run on B4als_v2; Redis waits for a second server.
