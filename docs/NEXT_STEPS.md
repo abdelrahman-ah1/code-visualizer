@@ -44,7 +44,7 @@ Grafana Cloud's free plan or Datadog Pro for metrics is optional (step 10).
 - [x] Do not add DNS records by hand. Step 6 creates them. The warnings about missing A, www and MX records can be
   ignored until then.
 - [x] Optional, for a contact address: open **Email**, then **Email Routing**, and turn it on. Add a custom address
-  such as `hello@runsight.tech` that forwards to your own inbox, and confirm the e-mail Cloudflare sends you.
+  such as `support@runsight.tech` that forwards to your own inbox, and confirm the e-mail Cloudflare sends you.
   Cloudflare adds the MX records itself. You can use this address as `CODEVIZ_CONTACT` in step 7.
 
 ## 4. Create the server
@@ -135,7 +135,7 @@ sudo /opt/codeviz/deploy/setup.sh
   - Widget mode: **Managed**.
   - Create it, then copy the **Site Key** and the **Secret Key**.
 - [x] On the server, run `sudo nano /etc/codeviz/app.env` and fill in:
-  - `CODEVIZ_CONTACT`: where visitors can reach you, for example `hello@runsight.tech` from step 3. The terms and
+  - `CODEVIZ_CONTACT`: where visitors can reach you, for example `support@runsight.tech` from step 3. The terms and
     privacy pages show it.
   - `CODEVIZ_TURNSTILE_SITE_KEY` and `CODEVIZ_TURNSTILE_SECRET`: the two keys from Turnstile.
   - `CODEVIZ_METRICS_TOKEN`: run `openssl rand -hex 24` on the server and paste the result. Step 10 uses it.
