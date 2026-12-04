@@ -94,10 +94,13 @@ def main():
     parser.add_argument("--p95-python", type=float, default=1.0, help="pass only if 95%% of Python runs take at most this (s)")
     parser.add_argument("--p95-cpp", type=float, default=3.0, help="pass only if 95%% of C++ runs take at most this (s)")
     parser.add_argument("--timeout", type=float, default=60.0, help="give up on one run after this many seconds")
-    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=None,
+                        help="fixes the programs and timing; default: a new seed each time, so no run hits the cache of an earlier test")
     parser.add_argument("--json", help="also write every run's result to this file")
     args = parser.parse_args()
     base = args.url.rstrip("/")
+    if args.seed is None:
+        args.seed = int(time.time()) % 1_000_000
     rng = random.Random(args.seed)
 
     try:
@@ -110,7 +113,7 @@ def main():
     print(f"Server: {'public' if health.get('public') else 'local'} mode, {health.get('max_concurrent_runs')} runs at once, "
           f"sandbox {'on' if (health.get('sandbox') or {}).get('active') else 'off'}.")
     print(f"Sending {args.rate:g} runs/s for {args.duration:g} s: {args.cpp_share:.0%} C++, {args.repeat_share:.0%} repeats, "
-          f"from {args.visitors} visitors...", flush=True)
+          f"from {args.visitors} visitors, seed {args.seed}...", flush=True)
 
     visitors = [Visitor() for _ in range(args.visitors)]
     sent = {"python": [], "cpp": []}                       # programs sent so far, for repeats
@@ -137,7 +140,7 @@ def main():
         else:
             counter[0] += 1
             templates = CPP if language == "cpp" else PYTHON
-            kind, source = "new", templates[counter[0] % len(templates)].format(k=counter[0] + 1000 * args.seed)
+            kind, source = "new", templates[counter[0] % len(templates)].format(k=counter[0] + 100_000 * args.seed)
             sent[language].append(source)
         futures.append(pool.submit(one, len(futures), language, kind, source, at))
     for f in futures:
