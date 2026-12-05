@@ -32,19 +32,17 @@ test('the header logo and the tab icon follow the theme', async ({ page }) => {
   await page.goto('/');
   const logo = page.locator('header img.brand-logo');
   await expect(logo).toHaveAttribute('data-brand-variant', 'dark');
-  const src = () => logo.getAttribute('src');
+  await expect(logo).toHaveAttribute('src', /\.\/brand\/runsight-logo-dark\.svg$/);
   const icon = () => page.evaluate(() => {
     const links = document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]');
     return links.length === 1 ? links[0].getAttribute('href') : `links:${links.length}`;
   });
-  const darkLogo = await src(), darkIcon = await icon();
-  expect(darkLogo).toMatch(/^data:image\/png;base64,/);
-  expect(darkIcon).toMatch(/^data:image\/png;base64,/);          // one icon, and the theme effect owns it
+  expect(await icon()).toMatch(/\.\/brand\/runsight-icon-dark\.svg$/);   // one icon, and the theme effect owns it
   await page.getByRole('button', { name: 'Light mode', exact: true }).click();
   await expect(logo).toHaveAttribute('data-brand-variant', 'light');
-  expect(await src()).not.toBe(darkLogo);
-  expect(await icon()).not.toBe(darkIcon);
+  await expect(logo).toHaveAttribute('src', /\.\/brand\/runsight-logo\.svg$/);
+  expect(await icon()).toMatch(/\.\/brand\/runsight-icon\.svg$/);
   await page.reload();                                            // the pick, and the icon with it, survive a reload
   await expect(logo).toHaveAttribute('data-brand-variant', 'light');
-  expect(await src()).not.toBe(darkLogo);
+  await expect(logo).toHaveAttribute('src', /\.\/brand\/runsight-logo\.svg$/);
 });
