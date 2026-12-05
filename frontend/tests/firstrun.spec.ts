@@ -19,9 +19,9 @@ test('a C++ card switches the editor language to C++', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit code' }).click();
   await expect(page.getByLabel('C++ source code')).toHaveValue(/struct|insert/);
 });
-test('the long hints under Run are behind ⓘ, and the header has no milestone label', async ({ page }) => {
+test('the long hints under Run are behind ⓘ, and the header heads with the brand, not a milestone label', async ({ page }) => {
   await expect(page.getByText('press Esc then Tab to leave it')).toHaveCount(0);
   await page.getByRole('button', { name: 'About the editor' }).click();
   await expect(page.getByRole('note')).toContainText('press Esc then Tab');
-  await expect(page.locator('.eyebrow')).toHaveText('CODE VISUALIZER');
+  await expect(page.getByRole('img', { name: 'RunSight' })).toBeVisible();
 });
