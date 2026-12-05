@@ -1,12 +1,11 @@
-// The RunSight brand: the lockup that heads the page and the tab icon, one file each for the dark and the light theme.
+// The RunSight brand: the lockup that heads the page and the tab icon, one file each for the dark and the light theme,
+// served from public/brand/. They are SVG, so one file stays sharp at every size and the page's JavaScript carries none
+// of the artwork.
 //
-// Both are data URLs from brandAssets.ts, so nothing is fetched: an exported session file loads nothing at all, and a
-// file on disk has no assets beside it. The theme effect below keeps the tab icon and the browser's own bar on the
-// theme the page is showing, because the reader can pick a theme the system does not share.
-import { ICON_DARK, ICON_LIGHT, LOGO_DARK, LOGO_LIGHT } from './brandAssets';
-
-export const LOGO = { light: LOGO_LIGHT, dark: LOGO_DARK } as const;
-export const ICON = { light: ICON_LIGHT, dark: ICON_DARK } as const;
+// An exported session file loads nothing, so the session template replaces these four paths with the files' own bytes
+// as data URLs when it builds (session-template.ts); the paths below are what the served page uses.
+export const LOGO = { light: './brand/runsight-logo.svg', dark: './brand/runsight-logo-dark.svg' } as const;
+export const ICON = { light: './brand/runsight-icon.svg', dark: './brand/runsight-icon-dark.svg' } as const;
 // The page background of each theme, for the browser's own bar (the same colours as --bg in style.css).
 export const BAR = { light: '#f6f7f9', dark: '#0d0f12' } as const;
 
@@ -22,7 +21,7 @@ export function applyThemeChrome(dark: boolean): void {
     document.head.append(icon);
   }
   for (const extra of links.slice(1)) extra.remove();
-  icon.type = 'image/png';
+  icon.type = 'image/svg+xml';
   icon.removeAttribute('media');
   icon.href = ICON[mode];
   const bars = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
