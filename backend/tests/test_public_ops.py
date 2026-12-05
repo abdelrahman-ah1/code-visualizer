@@ -223,6 +223,21 @@ class PublicOps(unittest.TestCase):
         unnamed = self.server()
         self.assertIn("no contact address has been set", unnamed.get("/privacy")[2].decode())
 
+    def test_learn_pages(self):
+        s = self.server()
+        for slug in ("python-visualizer", "cpp-visualizer", "aliasing"):
+            status, headers, raw = s.get(f"/learn/{slug}")
+            page = raw.decode()
+            self.assertEqual(status, 200, slug)
+            self.assertTrue(headers["content-type"].startswith("text/html"), slug)
+            self.assertIn(f'<link rel="canonical" href="https://runsight.tech/learn/{slug}"', page)
+            self.assertIn('href="/?example=', page)             # the page opens a real recording
+            self.assertNotIn("{{", page)
+        for missing in ("/learn/nope", "/learn/..%2fapp", "/learn/python_visualizer"):
+            status, headers, _ = s.get(missing)
+            self.assertEqual(status, 404, missing)               # no page, no path escape
+            self.assertTrue(headers["content-type"].startswith("application/json"), missing)
+
 
 class Pieces(unittest.TestCase):
     def test_error_reports_keep_nothing_a_visitor_sent(self):

@@ -13,6 +13,7 @@ import { Info } from './components/Info';
 import { ExportMenu } from './components/ExportMenu';
 import { ExampleArt } from './components/ExampleArt';
 import { CARDS, EXAMPLES } from './examples';
+import { wantedExample } from './deeplink';
 import { LOGO, applyThemeChrome } from './brand';
 
 // Set when this page is an exported session file: the trace is already inside the page.
@@ -97,6 +98,14 @@ export function App() {
   // The tab icon and the browser's own bar take the theme the page is showing, so they match it even when the reader
   // picked the other one from the system setting.
   useEffect(() => { applyThemeChrome(dark); }, [dark]);
+  // A content page opens one recording directly: /?example=05_alias. Once, on the first screen; after that the
+  // reader's own clicks decide what is open.
+  useEffect(() => {
+    if (embedded) return;
+    const wanted = wantedExample(location.search);
+    if (wanted) void example(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (embedded) return;
     const timer = window.setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* storage full or blocked: draft just won't persist */ } }, 400);
