@@ -13,6 +13,7 @@ import { Info } from './components/Info';
 import { ExportMenu } from './components/ExportMenu';
 import { ExampleArt } from './components/ExampleArt';
 import { CARDS, EXAMPLES } from './examples';
+import { LOGO, applyThemeChrome } from './brand';
 
 // Set when this page is an exported session file: the trace is already inside the page.
 const embedded = readEmbeddedSession(document);
@@ -93,6 +94,9 @@ export function App() {
     follow();
     return () => mq.removeEventListener('change', follow);
   }, []);
+  // The tab icon and the browser's own bar take the theme the page is showing, so they match it even when the reader
+  // picked the other one from the system setting.
+  useEffect(() => { applyThemeChrome(dark); }, [dark]);
   useEffect(() => {
     if (embedded) return;
     const timer = window.setTimeout(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* storage full or blocked: draft just won't persist */ } }, 400);
@@ -235,7 +239,8 @@ export function App() {
   return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'} data-loaded={trace ? '' : undefined}><div className="app-shell">
     <header>
       <div>
-        <p className="eyebrow">CODE VISUALIZER{embedded ? ' / SHARED SESSION' : ''}</p>
+        <p className="brand"><img className="brand-logo" src={dark ? LOGO.dark : LOGO.light} alt="RunSight" width={452} height={96} data-brand-variant={dark ? 'dark' : 'light'}/>
+          {embedded && <span className="brand-note">Shared session</span>}</p>
         <h1>See what your code does to memory, one line at a time.</h1>
         <p className="subtitle">{embedded
           ? 'An exported recording. It replays offline and never runs code.'
