@@ -23,7 +23,8 @@ test('export, then open the file offline: replay works, nothing leaves the page'
   p.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) requests.push(r.url()); });
   const errors: string[] = []; p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await p.goto('file://' + process.cwd() + '/' + OUT);
-  await expect(p.locator('.eyebrow')).toBeVisible();
+  await expect(p.locator('.brand-logo')).toBeVisible();
+  await expect(p.locator('.brand-logo')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);   // the brand is inside the file
   await expect(p.getByTestId('share-notice')).toContainText('Anyone who gets the file can read all of it');
   await expect(p.getByLabel('Example trace')).toHaveCount(0);
   await expect(p.getByRole('button', { name: 'Export session (.html)' })).toHaveCount(0);
