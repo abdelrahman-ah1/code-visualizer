@@ -856,6 +856,9 @@ def policy_page(name):
     return HTMLResponse(text, headers={"cache-control": "no-cache"})
 
 
+LEARN_DIR = PAGES_DIR / "learn"
+
+
 if PUBLIC:
     @app.get("/terms", response_class=HTMLResponse)
     def terms():
@@ -864,6 +867,17 @@ if PUBLIC:
     @app.get("/privacy", response_class=HTMLResponse)
     def privacy():
         return policy_page("privacy")
+
+    @app.get("/learn/{slug}", response_class=HTMLResponse)
+    def learn(slug: str):
+        # One hand-written page per topic in backend/pages/learn/ (what a search engine can read, since the app itself
+        # is drawn in the browser). The slug is checked, so a URL cannot reach any other file on the server.
+        if not (slug.isascii() and slug.replace("-", "").isalnum()):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        page = LEARN_DIR / f"{slug}.html"
+        if not page.is_file():
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        return HTMLResponse(page.read_text(encoding="utf-8"), headers={"cache-control": "no-cache"})
 
 
 # Public mode: the built frontend (npm run build) from the same address, so the page and /api share one origin. Mounted
