@@ -239,7 +239,7 @@ export function App() {
   return <main data-theme={dark ? 'dark' : 'light'} data-detail={simple ? 'simple' : 'full'} data-loaded={trace ? '' : undefined}><div className="app-shell">
     <header>
       <div>
-        <p className="brand"><img className="brand-logo" src={dark ? LOGO.dark : LOGO.light} alt="RunSight" width={452} height={96} data-brand-variant={dark ? 'dark' : 'light'}/>
+        <p className="brand"><img className="brand-logo" src={dark ? LOGO.dark : LOGO.light} alt="RunSight" width={320} height={80} data-brand-variant={dark ? 'dark' : 'light'}/>
           {embedded && <span className="brand-note">Shared session</span>}</p>
         <h1>See what your code does to memory, one line at a time.</h1>
         <p className="subtitle">{embedded
